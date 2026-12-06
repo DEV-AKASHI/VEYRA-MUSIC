@@ -76,8 +76,8 @@ android {
         applicationId = 'dev.sfg.veyra.mobile'
         minSdk = veyraMinSdk
         targetSdk = 36
-        versionCode = 5
-        versionName = '1.0.4'
+        versionCode = 6
+        versionName = '1.0.5'
         buildConfigField 'String', 'CODENAME', '"AKASHI DEV"'
         buildConfigField 'String', 'FANART_API_KEY', "\"${veyraFanartApiKey}\""
         // Only the build that is actually published may offer updates. Every other
