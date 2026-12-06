@@ -62,6 +62,14 @@ data class AudioOutput(
     /** True when audio is playing out of the phone itself rather than an attached device. */
     val isPhoneItself: Boolean
         get() = type == AudioOutputType.PHONE_SPEAKER || type == AudioOutputType.EARPIECE
+
+    /** True for personal listening gear where binaural crossfeed and full 3D staging help most. */
+    val isHeadphoneLike: Boolean
+        get() = type == AudioOutputType.WIRED_HEADPHONES ||
+            type == AudioOutputType.BLUETOOTH_HEADPHONES ||
+            type == AudioOutputType.BLUETOOTH_EARBUDS ||
+            type == AudioOutputType.USB ||
+            type == AudioOutputType.HEARING_AID
 }
 
 /**

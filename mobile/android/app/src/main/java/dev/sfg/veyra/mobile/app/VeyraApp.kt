@@ -103,6 +103,7 @@ import dev.sfg.veyra.mobile.ui.screens.DevicesScreen
 import dev.sfg.veyra.mobile.ui.screens.HomeScreen
 import dev.sfg.veyra.mobile.ui.screens.LibraryScreen
 import dev.sfg.veyra.mobile.ui.screens.NativeLoginScreen
+import dev.sfg.veyra.mobile.ui.screens.VeyraRecapScreen
 import dev.sfg.veyra.mobile.ui.screens.SearchScreen
 import dev.sfg.veyra.mobile.ui.screens.SettingsScreen
 import dev.sfg.veyra.mobile.ui.screens.SettingsHomeLayout
@@ -123,7 +124,6 @@ fun VeyraApp(viewModel: VeyraViewModel) {
     val warning by viewModel.warning.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val transitionMarker by viewModel.transitionMarker.collectAsStateWithLifecycle()
-    val qobuzStatus by viewModel.qobuzStatus.collectAsStateWithLifecycle()
     // Transition plans belong to the phone's two-player engine, never a selected Connect target.
     val localTransitionMarker =
         transitionMarker.takeIf { targets.selected is PlaybackTarget.LocalPhone }
@@ -148,7 +148,6 @@ fun VeyraApp(viewModel: VeyraViewModel) {
         route == Routes.LOGIN ||
         route == Routes.ACCOUNT_SWITCH ||
         route == Routes.WELCOME ||
-        route == Routes.QOBUZ_LOGIN ||
         route == Routes.SPOTIFY_LOGIN
     // Collection artwork runs under the status bar, so these screens take no top inset and
     // apply it themselves where the content actually needs it.
@@ -440,6 +439,14 @@ private fun OrchardNavigation(
     val currentBackStackEntry by nav.currentBackStackEntryAsState()
     val visibleRoute = currentBackStackEntry?.destination?.route
     val home by viewModel.home.collectAsStateWithLifecycle()
+    val recapSummary by viewModel.recapSummary.collectAsStateWithLifecycle()
+    val recapPeriod by viewModel.recapPeriod.collectAsStateWithLifecycle()
+    val recapBusy by viewModel.recapBusy.collectAsStateWithLifecycle()
+    val recapSeasonState by viewModel.recapSeasonState.collectAsStateWithLifecycle()
+    val recapBannerVisible by viewModel.recapBannerVisible.collectAsStateWithLifecycle()
+    val recapPreviewEnabled by viewModel.recapPreviewEnabled.collectAsStateWithLifecycle()
+    val recapEventCount by viewModel.recapEventCount.collectAsStateWithLifecycle()
+    val recapAutoStartStories by viewModel.recapAutoStartStories.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
@@ -464,7 +471,6 @@ private fun OrchardNavigation(
     val totalBytesUsed by viewModel.totalBytesUsed.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val isClearingCache by viewModel.isClearingCache.collectAsStateWithLifecycle()
-    val qobuzStatus by viewModel.qobuzStatus.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val connectMessage by viewModel.connectMessage.collectAsStateWithLifecycle()
     val connectProtocolVersion by viewModel.connectProtocolVersion.collectAsStateWithLifecycle()
@@ -570,6 +576,14 @@ private fun OrchardNavigation(
                 onFetchSectionItems = viewModel::fetchSectionItems,
                 onPlayItem = viewModel::playItem,
                 onPlayCollection = { id, title -> viewModel.playCollection(id, title) },
+                onOpenRecap = { nav.safeNavigate(Routes.RECAP) },
+                recapSeason = recapSeasonState,
+                recapBannerVisible = recapBannerVisible,
+                onOpenRecapStories = {
+                    viewModel.requestRecapAutoStartStories()
+                    nav.safeNavigate(Routes.RECAP)
+                },
+                onDismissRecapBanner = viewModel::dismissRecapBanner,
             )
         }
         composable(Routes.SEARCH) {
@@ -616,6 +630,27 @@ private fun OrchardNavigation(
                 onCreatePlaylist = { title, onDone ->
                     viewModel.createPlaylist(title, onCreated = onDone)
                 },
+                onOpenRecap = if (recapSeasonState.isVisible) { { nav.safeNavigate(Routes.RECAP) } } else null,
+            )
+        }
+        composable(Routes.RECAP) {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                viewModel.syncRecapCloud()
+                viewModel.enrichRecapMetadata()
+            }
+            VeyraRecapScreen(
+                summary = recapSummary,
+                period = recapPeriod,
+                edition = recapSeasonState.edition,
+                busy = recapBusy,
+                autoStartStories = recapAutoStartStories,
+                onConsumeAutoStart = viewModel::consumeRecapAutoStartStories,
+                onBack = { nav.popBackStack() },
+                onSelectPeriod = viewModel::setRecapPeriod,
+                onImportYouTubeMusic = viewModel::importYouTubeMusicHistoryForRecap,
+                onImportTakeout = viewModel::importGoogleTakeoutForRecap,
+                onSavePlaylist = viewModel::saveRecapAsPlaylist,
+                onPlayTracks = { tracks, index, source -> viewModel.playAll(tracks, startIndex = index, contextTitle = source) },
             )
         }
         composable(Routes.DOWNLOADS) {
@@ -668,16 +703,17 @@ private fun OrchardNavigation(
                 onConnectListenBrainz = viewModel::connectListenBrainz,
                 onDisconnectListenBrainz = viewModel::disconnectListenBrainz,
                 onConnectSpotify = { nav.safeNavigate(Routes.SPOTIFY_LOGIN) },
-                qobuzStatus = qobuzStatus,
-                onConnectQobuz = { nav.safeNavigate(Routes.QOBUZ_LOGIN) },
-                onDisconnectQobuz = viewModel::disconnectQobuz,
-                onQobuzEnabledChange = viewModel::setQobuzEnabled,
-                onQobuzQualityChange = viewModel::setQobuzQuality,
                 onDevices = { nav.safeNavigate(Routes.DEVICES) },
                 onWelcome = { nav.safeNavigate(Routes.WELCOME) },
                 onCheckForUpdates = viewModel::checkForUpdates,
                 onInstallUpdate = viewModel::installUpdate,
                 onHomeLayout = { nav.safeNavigate(Routes.SETTINGS_HOME_LAYOUT) },
+                onOpenRecap = { nav.safeNavigate(Routes.RECAP) },
+                onSendSupabaseKeepAlive = viewModel::sendSupabaseKeepAliveNow,
+                recapEventCount = recapEventCount,
+                recapNextYear = recapSeasonState.recapYear,
+                recapPreviewEnabled = recapPreviewEnabled,
+                onToggleRecapPreview = viewModel::setRecapPreviewEnabled,
             )
         }
         composable(Routes.SETTINGS_HOME_LAYOUT) {
@@ -714,17 +750,6 @@ private fun OrchardNavigation(
             dev.sfg.veyra.mobile.ui.screens.SpotifyLoginScreen(
                 onSpdcCaptured = { spdc ->
                     viewModel.updateSettings(settings.copy(spotifySpdc = spdc))
-                    nav.popBackStack()
-                },
-                onCancel = { nav.popBackStack() },
-            )
-        }
-        composable(Routes.QOBUZ_LOGIN) {
-            val graph = VeyraGraph.from(context)
-            dev.sfg.veyra.mobile.ui.screens.QobuzLoginScreen(
-                bootstrapLoader = graph.qobuzResolver.bootstrapLoader,
-                onSuccess = { token, userId ->
-                    viewModel.connectQobuz(token, userId)
                     nav.popBackStack()
                 },
                 onCancel = { nav.popBackStack() },

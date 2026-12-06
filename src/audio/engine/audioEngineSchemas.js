@@ -29,16 +29,46 @@ z.config({ jitless: true });
 
 const finiteNumber = z.number().finite();
 
+const peqBandSchema = z.object({
+  filterType: z.enum(['peaking', 'lowshelf', 'highshelf']).optional(),
+  frequencyHz: finiteNumber.optional(),
+  gainDb: finiteNumber.optional(),
+  q: finiteNumber.optional()
+});
+
 export const audioEngineConfigSchema = z.object({
   enabled: z.boolean().optional(),
   autoEqEnabled: z.boolean().optional(),
   eqEnabled: z.boolean().optional(),
+  eqMode: z.enum(['graphic', 'parametric']).optional(),
+  peqBands: z.array(peqBandSchema).length(10).optional(),
+  autoHeadroom: z.boolean().optional(),
+  loudnessContour: z.boolean().optional(),
+  limiterEnabled: z.boolean().optional(),
+  crossfeedEnabled: z.boolean().optional(),
+  crossfeedPreset: z.enum(['bs2b', 'chu_moy', 'meier', 'custom']).optional(),
+  crossfeedCutoffHz: finiteNumber.optional(),
+  crossfeedLevel: finiteNumber.optional(),
+  spatialEnabled: z.boolean().optional(),
+  spatialWidth: finiteNumber.optional(),
+  bassBoost: finiteNumber.optional(),
   gains: z.array(finiteNumber).length(10).optional(),
   preampDb: finiteNumber.optional(),
   outputGainDb: finiteNumber.optional(),
   q: finiteNumber.optional(),
   balance: finiteNumber.optional(),
-  outputDeviceId: z.string().optional()
+  outputDeviceId: z.string().optional(),
+  headphoneProfileId: z.string().optional(),
+  headphoneCurveStyle: z.enum(['HARMAN', 'OFFICIAL']).optional(),
+  autoEqModelMatch: z.boolean().optional(),
+  tubeWarmth: finiteNumber.optional(),
+  subBassExciter: finiteNumber.optional(),
+  dynamicClarity: finiteNumber.optional(),
+  firImpulseId: z.string().optional(),
+  customFirName: z.string().optional(),
+  nightModeEnabled: z.boolean().optional(),
+  replayGainEnabled: z.boolean().optional(),
+  monoFold: z.boolean().optional()
 }).passthrough();
 
 export const audioEngineProfileSchema = z.object({

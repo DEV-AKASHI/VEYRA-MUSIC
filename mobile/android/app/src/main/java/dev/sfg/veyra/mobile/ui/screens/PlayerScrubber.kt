@@ -119,7 +119,6 @@ fun PlayerScrubber(
     mixProgress: Float? = null,
     showBitrate: Boolean = false,
     bitrateKbps: Int = 0,
-    isQobuz: Boolean = false,
 ) {
     val marker = transition?.takeIf {
         it.trackId.isNotBlank() && it.trackId == playback.currentTrack?.id && it.startMs > 0 && it.startMs < playback.durationMs
@@ -525,11 +524,10 @@ fun PlayerScrubber(
                     ),
                 )
             } else if (showBitrate && bitrateKbps > 0) {
-                val qobuzActive = isQobuz || playback.currentTrack?.isQobuz == true
                 dev.sfg.veyra.mobile.ui.components.LosslessBadge(
                     showBitrate = showBitrate,
                     bitrateKbps = bitrateKbps,
-                    isQobuz = qobuzActive,
+                    isLossless = bitrateKbps > 320,
                 )
             }
             val remainingMs = (duration - currentPosition.toLong()).coerceAtLeast(0)

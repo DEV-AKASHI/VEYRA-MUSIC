@@ -105,7 +105,7 @@ fun rememberAudioOutput(): State<AudioOutput> {
 fun Context.canReadBluetoothNames(): Boolean = hasBluetoothConnect()
 
 /** Picks the route audio is actually leaving through, highest-priority attached device first. */
-private fun AudioManager.currentOutput(context: Context): AudioOutput {
+internal fun AudioManager.currentOutput(context: Context): AudioOutput {
     val outputs = getDevices(AudioManager.GET_DEVICES_OUTPUTS)
     val active = outputs.maxByOrNull { it.routePriority() } ?: return AudioOutput()
     val type = active.outputType(context)
@@ -267,3 +267,15 @@ private fun Context.hasBluetoothConnect(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
         PackageManager.PERMISSION_GRANTED
+
+/** Resolves the coarse hardware output route for DSP auto-adaptation inside playback service. */
+object AudioRouteResolver {
+    fun resolveRouteKind(audioManager: AudioManager, context: Context): dev.sfg.veyra.mobile.playback.AudioRouteKind {
+        val output = audioManager.currentOutput(context)
+        return when {
+            output.isHeadphoneLike -> dev.sfg.veyra.mobile.playback.AudioRouteKind.HEADPHONES
+            output.isPhoneItself -> dev.sfg.veyra.mobile.playback.AudioRouteKind.INTERNAL_SPEAKER
+            else -> dev.sfg.veyra.mobile.playback.AudioRouteKind.EXTERNAL_SPEAKER
+        }
+    }
+}

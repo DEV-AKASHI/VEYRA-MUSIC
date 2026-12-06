@@ -57,7 +57,7 @@
 
 - **Versión oficial:** `1.0.0` (código de versión 1, codename "AKASHI DEV", namespace `dev.sfg.veyra.connect`).
 - **Autenticación e Integraciones:**
-  - Login webview nativo con cookies aisladas para Spotify (extracción de `sp_dc` y ClientToken) y Qobuz.
+  - Login webview nativo con cookies aisladas para Spotify (extracción de `sp_dc` y ClientToken).
   - Sincronización de nube conectada a la instancia oficial de Supabase de Veyra Music (`furkfhzvvgxlyxukqomm.supabase.co`).
   - Auto-migración en `SharedPreferences` para descartar URLs heredadas de Orchard y redirigir a Veyra.
   - Actualizador móvil vinculado al repositorio oficial de GitHub `SCARLXRD-1/VEYRA-MUSIC`.

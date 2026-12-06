@@ -88,6 +88,20 @@ class SupabaseSyncService(context: Context) {
         get() = prefs.getString("user_email", "") ?: ""
         private set(value) = prefs.edit().putString("user_email", value).apply()
 
+    fun currentUserId(): String {
+        val parts = accessToken.split(".")
+        if (parts.size < 2) return ""
+        return runCatching {
+            val decoded = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+            )
+            JSONObject(String(decoded, Charsets.UTF_8)).optString("sub", "")
+        }.getOrDefault("")
+    }
+
+    fun lastKeepAliveAtMs(): Long = prefs.getLong("last_supabase_ping", 0L)
+
     fun isConfigured(): Boolean = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     fun isAuthenticated(): Boolean = isConfigured() && accessToken.isNotBlank()
@@ -99,20 +113,24 @@ class SupabaseSyncService(context: Context) {
     }
 
     /**
-     * Pings Supabase every 4 days to prevent free-tier project from pausing due to inactivity.
+     * Pings Supabase every 24 hours to prevent free-tier project from pausing due to inactivity.
      */
     suspend fun keepAlivePing(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext false
         val lastPing = prefs.getLong("last_supabase_ping", 0L)
         val now = System.currentTimeMillis()
-        val fourDaysMs = 4 * 24 * 60 * 60 * 1000L
-        if (!force && lastPing > 0L && (now - lastPing) < fourDaysMs) {
+        val twentyFourHoursMs = 24L * 60L * 60L * 1000L
+        if (!force && lastPing > 0L && (now - lastPing) < twentyFourHoursMs) {
             return@withContext false
         }
         try {
-            val endpoint = "$supabaseUrl/rest/v1/track_analysis?select=video_id&limit=1"
+            val rpcEndpoint = "$supabaseUrl/rest/v1/rpc/keep_alive"
             val key = if (accessToken.isNotBlank()) accessToken else anonKey
-            val response = getAs(endpoint, key)
+            var response = postAs(rpcEndpoint, key, "{}")
+            if (response.first !in 200..299) {
+                val fallbackEndpoint = "$supabaseUrl/rest/v1/track_analysis?select=video_id&limit=1"
+                response = getAs(fallbackEndpoint, key)
+            }
             if (response.first in 200..299) {
                 prefs.edit().putLong("last_supabase_ping", now).apply()
                 true
@@ -287,6 +305,104 @@ class SupabaseSyncService(context: Context) {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun postAs(
+        endpoint: String,
+        bearer: String,
+        jsonBody: String,
+        prefer: String? = null,
+    ): Pair<Int, String?> {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("apikey", anonKey)
+            setRequestProperty("Authorization", "Bearer $bearer")
+            setRequestProperty("Content-Type", "application/json")
+            if (!prefer.isNullOrBlank()) setRequestProperty("Prefer", prefer)
+            doOutput = true
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream).use { it.write(jsonBody) }
+            val code = conn.responseCode
+            val body = if (code in 200..299) {
+                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            } else {
+                conn.errorStream?.use { it.readBytes() }
+                null
+            }
+            code to body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun fetchListeningEvents(limit: Int = 5000): List<dev.sfg.veyra.mobile.recap.ListeningEvent> = withContext(Dispatchers.IO) {
+        if (!isAuthenticated()) return@withContext emptyList()
+        val uid = currentUserId().takeIf { it.isNotBlank() } ?: return@withContext emptyList()
+        val safeLimit = limit.coerceIn(1, 10_000)
+        val endpoint = "$supabaseUrl/rest/v1/listening_events?user_id=eq.${URLEncoder.encode(uid, "UTF-8")}&order=played_at.desc&limit=$safeLimit"
+        var response = getAs(endpoint, accessToken)
+        if (response.first == HttpURLConnection.HTTP_UNAUTHORIZED && refreshSession()) {
+            response = getAs(endpoint, accessToken)
+        }
+        val text = response.second ?: return@withContext emptyList()
+        runCatching {
+            val rows = JSONArray(text)
+            buildList {
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val playedAt = dev.sfg.veyra.mobile.recap.parseIsoTimestampMs(row.optString("played_at", ""))
+                    dev.sfg.veyra.mobile.recap.normalizeListeningEvent(
+                        dev.sfg.veyra.mobile.recap.ListeningEvent(
+                            id = row.optString("id", ""),
+                            videoId = row.optString("video_id", ""),
+                            title = row.optString("title", ""),
+                            artist = row.optString("artist", ""),
+                            album = row.optString("album", ""),
+                            artworkUrl = row.optString("artwork_url", ""),
+                            durationMs = row.optLong("duration_ms", 0L),
+                            listenedMs = row.optLong("listened_ms", 0L),
+                            bpm = row.optDouble("bpm", 0.0),
+                            musicalKey = row.optString("musical_key", ""),
+                            genre = row.optString("genre", ""),
+                            source = row.optString("source", "veyra"),
+                            playedAtMs = playedAt,
+                        ),
+                    )?.let(::add)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun upsertListeningEvents(events: List<dev.sfg.veyra.mobile.recap.ListeningEvent>): Boolean = withContext(Dispatchers.IO) {
+        if (!isAuthenticated() || events.isEmpty()) return@withContext false
+        val uid = currentUserId().takeIf { it.isNotBlank() } ?: return@withContext false
+        val payload = JSONArray()
+        events.take(500).forEach { ev ->
+            payload.put(
+                JSONObject()
+                    .put("id", ev.id)
+                    .put("user_id", uid)
+                    .put("video_id", ev.videoId)
+                    .put("title", ev.title)
+                    .put("artist", ev.artist)
+                    .put("album", ev.album)
+                    .put("artwork_url", ev.artworkUrl)
+                    .put("duration_ms", ev.durationMs)
+                    .put("listened_ms", ev.listenedMs)
+                    .put("bpm", ev.bpm)
+                    .put("musical_key", ev.musicalKey)
+                    .put("genre", ev.genre)
+                    .put("source", ev.source)
+                    .put("played_at", dev.sfg.veyra.mobile.recap.formatIsoTimestampMs(ev.playedAtMs)),
+            )
+        }
+        val endpoint = "$supabaseUrl/rest/v1/listening_events?on_conflict=user_id,id"
+        var response = postAs(endpoint, accessToken, payload.toString(), "resolution=merge-duplicates")
+        if (response.first == HttpURLConnection.HTTP_UNAUTHORIZED && refreshSession()) {
+            response = postAs(endpoint, accessToken, payload.toString(), "resolution=merge-duplicates")
+        }
+        response.first in 200..299
     }
 
     suspend fun fetchTrackFeatures(videoIds: List<String>): Map<String, TrackFeatures.Features> = withContext(Dispatchers.IO) {

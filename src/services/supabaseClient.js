@@ -42,7 +42,7 @@ const OFFICIAL_SUPABASE_KEY = 'sb_publishable_EhOKOAExG8w5rcZIYhaCdw_JcI3Y00f';
 
 const DEFAULT_URL = import.meta.env?.VITE_SUPABASE_URL || '';
 const DEFAULT_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || '';
-const KEEP_ALIVE_INTERVAL_MS = 4 * 24 * 60 * 60 * 1000;
+const KEEP_ALIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 function getStorage(key) {
   try {
@@ -326,15 +326,16 @@ class SupabaseClient {
     const targetKey = this.getAnonKey() || OFFICIAL_SUPABASE_KEY;
 
     try {
-      const url = `${targetUrl}/rest/v1/track_analysis?select=video_id&limit=1`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'apikey': targetKey,
-          'Authorization': `Bearer ${this.session?.access_token || targetKey}`,
-          'Content-Type': 'application/json'
-        }
-      });
+      const headers = {
+        'apikey': targetKey,
+        'Authorization': `Bearer ${this.session?.access_token || targetKey}`,
+        'Content-Type': 'application/json'
+      };
+      // Prefer server-side heartbeat RPC; fall back cleanly to track_analysis read on older DBs.
+      let res = await fetch(`${targetUrl}/rest/v1/rpc/keep_alive`, { method: 'POST', headers, body: '{}' });
+      if (!res.ok) {
+        res = await fetch(`${targetUrl}/rest/v1/track_analysis?select=video_id&limit=1`, { method: 'GET', headers });
+      }
 
       if (res.ok) {
         setStorage(STORAGE_KEYS.LAST_PING, String(now));
@@ -348,6 +349,86 @@ class SupabaseClient {
     }
   }
 
+  getLastKeepAliveAt() {
+    return Number(getStorage(STORAGE_KEYS.LAST_PING) || getStorage(LEGACY_STORAGE_KEYS.LAST_PING) || 0) || 0;
+  }
+
+  async fetchListeningEvents(limit = 5000) {
+    if (!this.isAuthenticated()) return [];
+    const targetUrl = this.getUrl();
+    const targetKey = this.getAnonKey();
+    const userId = this.session?.user?.id;
+    if (!targetUrl || !targetKey || !userId) return [];
+
+    await this.ensureValidSession();
+    const safeLimit = Math.max(1, Math.min(10000, Number(limit) || 5000));
+    const url = `${targetUrl}/rest/v1/listening_events?user_id=eq.${encodeURIComponent(userId)}&order=played_at.desc&limit=${safeLimit}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'apikey': targetKey,
+        'Authorization': `Bearer ${this.session.access_token}`
+      }
+    });
+    if (!res.ok) return [];
+    const rows = await res.json().catch(() => []);
+    if (!Array.isArray(rows)) return [];
+    return rows.map((row) => ({
+      id: row.id,
+      videoId: row.video_id,
+      title: row.title,
+      artist: row.artist || '',
+      album: row.album || '',
+      artworkUrl: row.artwork_url || '',
+      durationMs: Number(row.duration_ms) || 0,
+      listenedMs: Number(row.listened_ms) || 0,
+      bpm: Number(row.bpm) || 0,
+      musicalKey: row.musical_key || '',
+      genre: row.genre || '',
+      source: row.source || 'veyra',
+      playedAt: Date.parse(row.played_at) || Date.now()
+    }));
+  }
+
+  async upsertListeningEvents(events = []) {
+    if (!this.isAuthenticated() || !Array.isArray(events) || !events.length) return false;
+    const targetUrl = this.getUrl();
+    const targetKey = this.getAnonKey();
+    const userId = this.session?.user?.id;
+    if (!targetUrl || !targetKey || !userId) return false;
+
+    await this.ensureValidSession();
+    const payload = events.slice(0, 500).map((ev) => ({
+      id: String(ev.id),
+      user_id: userId,
+      video_id: String(ev.videoId || ''),
+      title: String(ev.title || ''),
+      artist: String(ev.artist || ''),
+      album: String(ev.album || ''),
+      artwork_url: String(ev.artworkUrl || ''),
+      duration_ms: Math.max(0, Math.round(Number(ev.durationMs) || 0)),
+      listened_ms: Math.max(0, Math.round(Number(ev.listenedMs) || 0)),
+      bpm: Number(ev.bpm) || 0,
+      musical_key: String(ev.musicalKey || ''),
+      genre: String(ev.genre || ''),
+      source: String(ev.source || 'veyra'),
+      played_at: new Date(Number(ev.playedAt) || Date.now()).toISOString()
+    }));
+
+    const url = `${targetUrl}/rest/v1/listening_events?on_conflict=user_id,id`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'apikey': targetKey,
+        'Authorization': `Bearer ${this.session.access_token}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify(payload)
+    });
+    return res.ok;
+  }
+
   /**
    * Starts periodic keep-alive checks in background (runs on startup + every 24h).
    */
@@ -356,7 +437,7 @@ class SupabaseClient {
     if (typeof window !== 'undefined' && !this._keepAliveTimer) {
       this._keepAliveTimer = setInterval(() => {
         void this.keepAlive();
-      }, 24 * 60 * 60 * 1000);
+      }, 60 * 60 * 1000);
     }
   }
 }

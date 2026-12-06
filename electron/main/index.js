@@ -27,7 +27,6 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
-import { setupQobuzElectron } from '@veyramusic/qobuz/electron';
 import { Platform } from 'youtubei.js';
 import { registerArtworkColorSampler } from '../appearance/artworkColorSampler.js';
 import { createAccountSummary } from '../auth/accountSummary.js';
@@ -242,7 +241,7 @@ const {
 const {
   catalogAudioItems,
   fetchBrowserMusicHome,
-  fetchFeed, fetchMusicHomeFeed, fetchMusicLibraryCategory,
+  fetchFeed, fetchMusicHistory, fetchMusicHomeFeed, fetchMusicLibraryCategory,
   fetchMusicLibraryFeed,
   shelfItems
 } = createMainFeeds({
@@ -349,7 +348,7 @@ async function startBridge() {
     continueMusicPlaylistWithFallback,
     ensureSignedIn,
     fetchBrowserMusicHome,
-    fetchFeed, fetchMusicHomeFeed, fetchMusicLibraryCategory,
+    fetchFeed, fetchMusicHistory, fetchMusicHomeFeed, fetchMusicLibraryCategory,
     fetchMusicLibraryFeed,
     findMusicVideoFallback,
     getBrowserInnertube,
@@ -598,18 +597,7 @@ app.whenReady().then(async () => {
   setupGithubAuth({ app, ipcMain, net, safeStorage, shell });
   setupLastfm({ app, ipcMain, net, safeStorage, shell });
   setupSpotify({ app, ipcMain, net, safeStorage });
-  const qobuz = setupQobuzElectron({
-    app,
-    applicationName: 'Veyra Music',
-    BrowserWindow,
-    ipcChannels: IPC_CHANNELS.QOBUZ,
-    ipcMain,
-    net,
-    partition: 'persist:veyra-qobuz',
-    safeStorage,
-    session
-  });
-  playbackProviders = createPlaybackProviderCoordinator({ providers: [qobuz] });
+  playbackProviders = createPlaybackProviderCoordinator({ providers: [] });
   updates = setupVeyraUpdates({ isDev });
   await startBridge();
   await createMainWindow();

@@ -33,6 +33,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.sfg.veyra.mobile.model.AudioQuality
+import dev.sfg.veyra.mobile.model.AudioOutputProfile
 import dev.sfg.veyra.mobile.model.EqualizerConfig
 import dev.sfg.veyra.mobile.model.OrchardSettings
 import dev.sfg.veyra.mobile.model.BuiltInHomeSection
@@ -75,6 +76,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 discordAnimatedArtwork = values[DISCORD_ANIMATED_ARTWORK] ?: true,
                 showBitrate = values[SHOW_BITRATE] ?: false,
                 spotifySpdc = values[SPOTIFY_SPDC] ?: "",
+                fanartApiKey = values[FANART_API_KEY] ?: "",
                 spotifyCanvasEnabled = values[SPOTIFY_CANVAS_ENABLED] ?: true,
                 volumeNormalizationEnabled = values[VOLUME_NORMALIZATION_ENABLED] ?: false,
                 autoplayEnabled = values[AUTOPLAY_ENABLED] ?: true,
@@ -82,10 +84,35 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                     enabled = values[EQUALIZER_ENABLED] ?: false,
                     presetId = values[EQUALIZER_PRESET] ?: "flat",
                     gains = decodeFloatList(values[EQUALIZER_GAINS].orEmpty(), 10),
+                    eqMode = values[EQUALIZER_MODE] ?: "GRAPHIC",
+                    peqBands = decodePeqBands(values[EQUALIZER_PEQ_BANDS].orEmpty()),
                     preampDb = values[EQUALIZER_PREAMP] ?: 0f,
                     bassBoost = values[EQUALIZER_BASS_BOOST] ?: 0f,
                     limiterEnabled = values[EQUALIZER_LIMITER] ?: true,
                     crossfeedEnabled = values[EQUALIZER_CROSSFEED] ?: false,
+                    crossfeedPreset = values[EQUALIZER_CROSSFEED_PRESET] ?: "BS2B",
+                    crossfeedCutoffHz = values[EQUALIZER_CROSSFEED_CUTOFF] ?: 700f,
+                    crossfeedLevel = values[EQUALIZER_CROSSFEED_LEVEL] ?: 0.24f,
+                    spatialEnabled = values[EQUALIZER_SPATIAL] ?: false,
+                    spatialWidth = values[EQUALIZER_SPATIAL_WIDTH] ?: 0.45f,
+                    outputProfile = runCatching {
+                        AudioOutputProfile.valueOf(values[EQUALIZER_OUTPUT_PROFILE].orEmpty())
+                    }.getOrDefault(AudioOutputProfile.AUTO),
+                    autoHeadroom = values[EQUALIZER_AUTO_HEADROOM] ?: true,
+                    loudnessContour = values[EQUALIZER_LOUDNESS_CONTOUR] ?: false,
+                    adaptiveHardwareTuning = values[EQUALIZER_ADAPTIVE_HARDWARE] ?: true,
+                    balance = values[EQUALIZER_BALANCE] ?: 0f,
+                    monoFold = values[EQUALIZER_MONO_FOLD] ?: false,
+                    subBassExciter = values[EQUALIZER_SUB_BASS_EXCITER] ?: 0f,
+                    autoEqModelMatch = values[EQUALIZER_AUTO_EQ_MODEL] ?: true,
+                    headphoneProfileId = values[EQUALIZER_HEADPHONE_PROFILE_ID].orEmpty(),
+                    headphoneCurveStyle = values[EQUALIZER_HEADPHONE_CURVE_STYLE] ?: "HARMAN",
+                    tubeWarmth = values[EQUALIZER_TUBE_WARMTH] ?: 0f,
+                    firImpulseId = values[EQUALIZER_FIR_IMPULSE_ID] ?: "off",
+                    customFirName = values[EQUALIZER_CUSTOM_FIR_NAME].orEmpty(),
+                    dynamicClarity = values[EQUALIZER_DYNAMIC_CLARITY] ?: 0f,
+                    replayGainEnabled = values[EQUALIZER_REPLAY_GAIN] ?: false,
+                    nightModeEnabled = values[EQUALIZER_NIGHT_MODE] ?: false,
                 ),
                 playerGesturesEnabled = values[PLAYER_GESTURES_ENABLED] ?: true,
                 homeLayoutOnline = decodeHomeLayout(values[HOME_LAYOUT_ONLINE], true),
@@ -127,16 +154,40 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 it[DISCORD_ANIMATED_ARTWORK] = value.discordAnimatedArtwork
                 it[SHOW_BITRATE] = value.showBitrate
                 it[SPOTIFY_SPDC] = value.spotifySpdc
+                it[FANART_API_KEY] = value.fanartApiKey
                 it[SPOTIFY_CANVAS_ENABLED] = value.spotifyCanvasEnabled
                 it[VOLUME_NORMALIZATION_ENABLED] = value.volumeNormalizationEnabled
                 it[AUTOPLAY_ENABLED] = value.autoplayEnabled
                 it[EQUALIZER_ENABLED] = value.equalizerConfig.enabled
                 it[EQUALIZER_PRESET] = value.equalizerConfig.presetId
                 it[EQUALIZER_GAINS] = value.equalizerConfig.gains.joinToString(",")
+                it[EQUALIZER_MODE] = value.equalizerConfig.eqMode
+                it[EQUALIZER_PEQ_BANDS] = encodePeqBands(value.equalizerConfig.clampedPeqBands)
                 it[EQUALIZER_PREAMP] = value.equalizerConfig.preampDb
                 it[EQUALIZER_BASS_BOOST] = value.equalizerConfig.bassBoost
                 it[EQUALIZER_LIMITER] = value.equalizerConfig.limiterEnabled
                 it[EQUALIZER_CROSSFEED] = value.equalizerConfig.crossfeedEnabled
+                it[EQUALIZER_CROSSFEED_PRESET] = value.equalizerConfig.crossfeedPreset
+                it[EQUALIZER_CROSSFEED_CUTOFF] = value.equalizerConfig.crossfeedCutoffHz
+                it[EQUALIZER_CROSSFEED_LEVEL] = value.equalizerConfig.crossfeedLevel
+                it[EQUALIZER_SPATIAL] = value.equalizerConfig.spatialEnabled
+                it[EQUALIZER_SPATIAL_WIDTH] = value.equalizerConfig.spatialWidth
+                it[EQUALIZER_OUTPUT_PROFILE] = value.equalizerConfig.outputProfile.name
+                it[EQUALIZER_AUTO_HEADROOM] = value.equalizerConfig.autoHeadroom
+                it[EQUALIZER_LOUDNESS_CONTOUR] = value.equalizerConfig.loudnessContour
+                it[EQUALIZER_ADAPTIVE_HARDWARE] = value.equalizerConfig.adaptiveHardwareTuning
+                it[EQUALIZER_BALANCE] = value.equalizerConfig.balance
+                it[EQUALIZER_MONO_FOLD] = value.equalizerConfig.monoFold
+                it[EQUALIZER_SUB_BASS_EXCITER] = value.equalizerConfig.subBassExciter
+                it[EQUALIZER_AUTO_EQ_MODEL] = value.equalizerConfig.autoEqModelMatch
+                it[EQUALIZER_HEADPHONE_PROFILE_ID] = value.equalizerConfig.headphoneProfileId
+                it[EQUALIZER_HEADPHONE_CURVE_STYLE] = value.equalizerConfig.headphoneCurveStyle
+                it[EQUALIZER_TUBE_WARMTH] = value.equalizerConfig.tubeWarmth
+                it[EQUALIZER_FIR_IMPULSE_ID] = value.equalizerConfig.firImpulseId
+                it[EQUALIZER_CUSTOM_FIR_NAME] = value.equalizerConfig.customFirName
+                it[EQUALIZER_DYNAMIC_CLARITY] = value.equalizerConfig.dynamicClarity
+                it[EQUALIZER_REPLAY_GAIN] = value.equalizerConfig.replayGainEnabled
+                it[EQUALIZER_NIGHT_MODE] = value.equalizerConfig.nightModeEnabled
                 it[PLAYER_GESTURES_ENABLED] = value.playerGesturesEnabled
                 it[HOME_LAYOUT_ONLINE] = encodeHomeLayout(value.homeLayoutOnline)
                 it[HOME_LAYOUT_OFFLINE] = encodeHomeLayout(value.homeLayoutOffline)
@@ -185,6 +236,37 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         if (value.isBlank()) return List(expectedSize) { 0f }
         val parts = value.split(",")
         return List(expectedSize) { i -> parts.getOrNull(i)?.toFloatOrNull() ?: 0f }
+    }
+
+    private fun decodePeqBands(value: String): List<dev.sfg.veyra.mobile.model.PeqBand> {
+        val defaults = dev.sfg.veyra.mobile.model.defaultPeqBands()
+        if (value.isBlank()) return defaults
+        return runCatching {
+            val arr = JSONArray(value)
+            List(10) { i ->
+                val obj = arr.optJSONObject(i) ?: return@List defaults[i]
+                dev.sfg.veyra.mobile.model.PeqBand(
+                    filterType = obj.optString("t", "PEAKING"),
+                    frequencyHz = obj.optDouble("f", defaults[i].frequencyHz.toDouble()).toFloat(),
+                    gainDb = obj.optDouble("g", 0.0).toFloat(),
+                    q = obj.optDouble("q", 1.0).toFloat(),
+                )
+            }
+        }.getOrDefault(defaults)
+    }
+
+    private fun encodePeqBands(bands: List<dev.sfg.veyra.mobile.model.PeqBand>): String {
+        val arr = JSONArray()
+        bands.take(10).forEach { b ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("t", b.filterType)
+                    .put("f", b.clampedFrequencyHz.toDouble())
+                    .put("g", b.clampedGainDb.toDouble())
+                    .put("q", b.clampedQ.toDouble()),
+            )
+        }
+        return arr.toString()
     }
 
     private fun decodeHomeLayout(value: String?, online: Boolean): List<HomeSectionConfig> {
@@ -253,6 +335,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         val DISCORD_ANIMATED_ARTWORK = booleanPreferencesKey("discord_animated_artwork")
         val SHOW_BITRATE = booleanPreferencesKey("show_bitrate")
         val SPOTIFY_SPDC = stringPreferencesKey("spotify_spdc")
+        val FANART_API_KEY = stringPreferencesKey("fanart_api_key")
         val SPOTIFY_CANVAS_ENABLED = booleanPreferencesKey("spotify_canvas_enabled")
         val VOLUME_NORMALIZATION_ENABLED = booleanPreferencesKey("volume_normalization_enabled")
         val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
@@ -264,6 +347,9 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         val EQUALIZER_BASS_BOOST = floatPreferencesKey("equalizer_bass_boost")
         val EQUALIZER_LIMITER = booleanPreferencesKey("equalizer_limiter")
         val EQUALIZER_CROSSFEED = booleanPreferencesKey("equalizer_crossfeed")
+        val EQUALIZER_SPATIAL = booleanPreferencesKey("equalizer_spatial")
+        val EQUALIZER_SPATIAL_WIDTH = floatPreferencesKey("equalizer_spatial_width")
+        val EQUALIZER_OUTPUT_PROFILE = stringPreferencesKey("equalizer_output_profile")
         val PLAYER_GESTURES_ENABLED = booleanPreferencesKey("player_gestures_enabled")
         val HOME_LAYOUT_ONLINE = stringPreferencesKey("home_layout_online")
         val HOME_LAYOUT_OFFLINE = stringPreferencesKey("home_layout_offline")
@@ -273,6 +359,26 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         val AUTO_EQ_BY_OUTPUT = booleanPreferencesKey("auto_eq_by_output")
         val EQ_PROFILES_BY_ROUTE = stringPreferencesKey("eq_profiles_by_route")
         val DOUBLE_TAP_SEEK_ENABLED = booleanPreferencesKey("double_tap_seek_enabled")
+        val EQUALIZER_AUTO_HEADROOM = booleanPreferencesKey("equalizer_auto_headroom")
+        val EQUALIZER_LOUDNESS_CONTOUR = booleanPreferencesKey("equalizer_loudness_contour")
+        val EQUALIZER_ADAPTIVE_HARDWARE = booleanPreferencesKey("equalizer_adaptive_hardware")
+        val EQUALIZER_BALANCE = floatPreferencesKey("equalizer_balance")
+        val EQUALIZER_MONO_FOLD = booleanPreferencesKey("equalizer_mono_fold")
+        val EQUALIZER_SUB_BASS_EXCITER = floatPreferencesKey("equalizer_sub_bass_exciter")
+        val EQUALIZER_AUTO_EQ_MODEL = booleanPreferencesKey("equalizer_auto_eq_model")
+        val EQUALIZER_HEADPHONE_PROFILE_ID = stringPreferencesKey("equalizer_headphone_profile_id")
+        val EQUALIZER_HEADPHONE_CURVE_STYLE = stringPreferencesKey("equalizer_headphone_curve_style")
+        val EQUALIZER_TUBE_WARMTH = floatPreferencesKey("equalizer_tube_warmth")
+        val EQUALIZER_FIR_IMPULSE_ID = stringPreferencesKey("equalizer_fir_impulse_id")
+        val EQUALIZER_DYNAMIC_CLARITY = floatPreferencesKey("equalizer_dynamic_clarity")
+        val EQUALIZER_MODE = stringPreferencesKey("equalizer_mode")
+        val EQUALIZER_PEQ_BANDS = stringPreferencesKey("equalizer_peq_bands")
+        val EQUALIZER_CROSSFEED_PRESET = stringPreferencesKey("equalizer_crossfeed_preset")
+        val EQUALIZER_CROSSFEED_CUTOFF = floatPreferencesKey("equalizer_crossfeed_cutoff")
+        val EQUALIZER_CROSSFEED_LEVEL = floatPreferencesKey("equalizer_crossfeed_level")
+        val EQUALIZER_CUSTOM_FIR_NAME = stringPreferencesKey("equalizer_custom_fir_name")
+        val EQUALIZER_REPLAY_GAIN = booleanPreferencesKey("equalizer_replay_gain")
+        val EQUALIZER_NIGHT_MODE = booleanPreferencesKey("equalizer_night_mode")
     }
 }
 

@@ -200,11 +200,12 @@ export function createAudioAnalyzer(options = {}) {
     const { bassLow, bassHigh, bassGain, midDuck } = mixBands(ctx);
     analyser.fftSize = config.fftSize;
     analyser.smoothingTimeConstant = config.smoothingTimeConstant;
-    normalizer.threshold.value = -24;
-    normalizer.knee.value = 18;
-    normalizer.ratio.value = 4;
-    normalizer.attack.value = 0.02;
-    normalizer.release.value = 0.3;
+    // Gentle perceptual leveler preserves drum transients and vocal clarity without pumping.
+    normalizer.threshold.value = -18;
+    normalizer.knee.value = 24;
+    normalizer.ratio.value = 2.2;
+    normalizer.attack.value = 0.035;
+    normalizer.release.value = 0.45;
     directGain.gain.value = 1;
     normalizedGain.gain.value = 0;
     gain.gain.value = clamp01(element.volume);

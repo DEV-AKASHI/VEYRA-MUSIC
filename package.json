@@ -48,7 +48,6 @@
   "dependencies": {
     "@kawarp/core": "^1.2.1",
     "@lucide/vue": "^1.52.0",
-    "@veyramusic/qobuz": "file:packages/qobuz",
     "@vibrant/core": "^4.0.4",
     "@vibrant/generator-default": "^4.0.4",
     "@vibrant/image-browser": "^4.0.4",

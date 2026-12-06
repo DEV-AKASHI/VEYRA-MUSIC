@@ -32,18 +32,22 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Portrait and wide imagery for an artist, either field blank when TheAudioDB has none. */
-data class ArtistImages(val portraitUrl: String = "", val wideUrl: String = "")
+/** Portrait, wide imagery and optional logo for an artist. */
+data class ArtistImages(
+    val portraitUrl: String = "",
+    val wideUrl: String = "",
+    val logoUrl: String = "",
+    val mbid: String = "",
+)
 
 /**
- * Imágenes de artista desde TheAudioDB, portadas desde audioDb.js de Veyra Music v2.
- *
- * Los avatares de canal de YouTube son pequeños y a menudo un logo en lugar del artista, por
- * lo que las páginas de artista se leen mejor con una fotografía real. v2 solo tomaba el
- * fanart ancho; aquí el retrato sustituye al avatar y el fanart se conserva para lo que
- * quiera un banner.
+ * Imágenes de artista desde TheAudioDB y Fanart.tv (vía MusicBrainz MBID).
  */
-class ArtistImageRepository(http: OkHttpClient) {
+class ArtistImageRepository(
+    http: OkHttpClient,
+    private val musicBrainzMedia: MusicBrainzMediaRepository? = null,
+    private val fanartKeyProvider: () -> String = { "" },
+) {
     private val client = http.newBuilder()
         .callTimeout(4_000, TimeUnit.MILLISECONDS)
         .connectTimeout(2_500, TimeUnit.MILLISECONDS)
@@ -58,12 +62,27 @@ class ArtistImageRepository(http: OkHttpClient) {
     suspend fun images(artistName: String): ArtistImages? = withContext(Dispatchers.IO) {
         val name = artistName.trim()
         if (name.isBlank()) return@withContext null
-        val key = name.lowercase()
+        val fanartKey = fanartKeyProvider().trim()
+        val key = "${name.lowercase()}::$fanartKey"
         synchronized(cache) { if (cache.containsKey(key)) return@withContext cache[key] }
 
-        val resolved = runCatching { fetch(name) }
+        val fromAudioDb = runCatching { fetch(name) }
             .onFailure { Log.w(TAG, "Artist imagery lookup failed for $name", it) }
             .getOrNull()
+        val fromFanart = if (fanartKey.isNotBlank() && musicBrainzMedia != null) {
+            musicBrainzMedia.resolveFanartArtistImages(name, fanartKey)
+        } else null
+
+        val portrait = fromFanart?.portraitUrl?.ifBlank { null } ?: fromAudioDb?.portraitUrl.orEmpty()
+        val wide = fromFanart?.wideUrl?.ifBlank { null } ?: fromAudioDb?.wideUrl.orEmpty()
+        val logo = fromFanart?.logoUrl.orEmpty()
+        val mbid = fromFanart?.mbid.orEmpty()
+
+        val resolved = if (portrait.isBlank() && wide.isBlank() && logo.isBlank()) {
+            null
+        } else {
+            ArtistImages(portraitUrl = portrait, wideUrl = wide, logoUrl = logo, mbid = mbid)
+        }
         synchronized(cache) { cache[key] = resolved }
         resolved
     }

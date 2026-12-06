@@ -110,6 +110,8 @@ data class OrchardSettings(
     val showBitrate: Boolean = false,
     /** Spotify sp_dc session cookie value for Spotify Canvas fetching. */
     val spotifySpdc: String = "",
+    /** Optional Fanart.tv API key for artist backdrops, portraits and logos. */
+    val fanartApiKey: String = "",
     /** Whether to fetch Spotify Canvas animated artwork loops. */
     val spotifyCanvasEnabled: Boolean = true,
     /** Whether to even out volume levels across played tracks. */

@@ -63,7 +63,7 @@ test('hidden layout items are removed after ordering', () => {
 test('sidebar preference ids cover every configurable navigation link', () => {
   assert.deepEqual(SIDEBAR_NAV_ITEM_IDS, [
     'home', 'new', 'radio', 'concerts',
-    'queue', 'history', 'replay', 'playlists', 'songs', 'albums', 'artists', 'podcasts',
+    'queue', 'history', 'recap', 'playlists', 'songs', 'albums', 'artists', 'podcasts',
     'pins'
   ]);
 });

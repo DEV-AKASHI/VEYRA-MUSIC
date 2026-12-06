@@ -66,7 +66,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +86,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -202,6 +206,11 @@ fun HomeScreen(
     onFetchSectionItems: (suspend (String, String) -> List<CatalogItem>)? = null,
     onPlayItem: ((CatalogItem) -> Unit)? = null,
     onPlayCollection: ((String, String) -> Unit)? = null,
+    onOpenRecap: () -> Unit = {},
+    recapSeason: dev.sfg.veyra.mobile.recap.RecapSeasonState? = null,
+    recapBannerVisible: Boolean = false,
+    onOpenRecapStories: () -> Unit = {},
+    onDismissRecapBanner: () -> Unit = {},
 ) {
     if (dev.sfg.veyra.mobile.ui.foldable.isFoldableOrWideLayout()) {
         dev.sfg.veyra.mobile.ui.foldable.FoldableHomeScreen(
@@ -228,6 +237,11 @@ fun HomeScreen(
             onFetchSectionItems = onFetchSectionItems,
             onPlayItem = onPlayItem,
             onPlayCollection = onPlayCollection,
+            onOpenRecap = onOpenRecap,
+            recapSeason = recapSeason,
+            recapBannerVisible = recapBannerVisible,
+            onOpenRecapStories = onOpenRecapStories,
+            onDismissRecapBanner = onDismissRecapBanner,
         )
         return
     }
@@ -514,7 +528,20 @@ fun HomeScreen(
                     onSearch = onSearch,
                     onProfile = onOpenProfile,
                     onLibrary = onLibrary,
+                    onOpenRecap = onOpenRecap,
+                    showRecapButton = recapSeason?.isVisible == true,
                 )
+            }
+
+            if (recapBannerVisible && recapSeason != null) {
+                item {
+                    VeyraRecapArrivalBanner(
+                        season = recapSeason,
+                        onViewRecap = onOpenRecapStories,
+                        onDismiss = onDismissRecapBanner,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
             }
 
             // Quick-Access Grid: Aurora Editorial Staggered Grid vs Cyberpunk Brutalist Grid
@@ -1114,6 +1141,8 @@ private fun HomeHeader(
     onSearch: () -> Unit,
     onProfile: () -> Unit = {},
     onLibrary: (LibraryFilter) -> Unit = {},
+    onOpenRecap: () -> Unit = {},
+    showRecapButton: Boolean = false,
 ) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when {
@@ -1234,14 +1263,43 @@ private fun HomeHeader(
 
         Spacer(Modifier.height(14.dp))
 
-        Text(
-            text = stringResource(R.string.home_greeting_user, greeting, firstName),
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.4).sp,
-            ),
-            color = CanopyColors.Text,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.home_greeting_user, greeting, firstName),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                ),
+                color = CanopyColors.Text,
+                modifier = Modifier.weight(1f),
+            )
+            if (showRecapButton) {
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenRecap()
+                    },
+                    shape = if (isCyberpunk) VeyraCyber.shape else CircleShape,
+                    color = if (isCyberpunk) VeyraCyber.acidYellow else Color(0xFF7C3AED).copy(alpha = 0.28f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isCyberpunk) VeyraCyber.ink else Color(0xFF38BDF8).copy(alpha = 0.55f),
+                    ),
+                ) {
+                    Text(
+                        text = "Recap",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isCyberpunk) VeyraCyber.ink else Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -2601,5 +2659,117 @@ private fun openItem(item: CatalogItem, play: (Track) -> Unit, detail: (String) 
     when (item) {
         is CatalogItem.Song -> play(item.track)
         else -> detail(item.stableId)
+    }
+}
+
+@Composable
+internal fun VeyraRecapArrivalBanner(
+    season: dev.sfg.veyra.mobile.recap.RecapSeasonState,
+    onViewRecap: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isCyber = LocalCyberpunkTheme.current
+    val edition = season.edition
+    val summary = season.summary
+    val primaryColor = Color(edition.accentPrimaryHex)
+    val accent = if (isCyber) Color(edition.cyberAccentHex) else Color(edition.accentSecondaryHex)
+    val highlight = if (isCyber) Color(edition.cyberHighlightHex) else Color.White
+    val shape = if (isCyber) VeyraCyber.shape else RoundedCornerShape(20.dp)
+    val topArt = summary.topSongs.firstOrNull()?.artworkUrl.orEmpty()
+    val topArtist = summary.topArtists.firstOrNull()?.name.orEmpty()
+    val shimmerTransition = rememberInfiniteTransition(label = "recapBannerShimmer")
+    val shimmerProgress by shimmerTransition.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "shimmerX",
+    )
+
+    Surface(
+        shape = shape,
+        color = if (isCyber) VeyraCyber.surface else Color(0xFF10162D).copy(alpha = 0.88f),
+        border = BorderStroke(if (isCyber) 2.dp else 1.dp, if (isCyber) accent else Color.White.copy(alpha = 0.28f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(shape),
+    ) {
+        Box {
+            if (topArt.isNotBlank()) {
+                ArtworkTile(
+                    url = topArt,
+                    description = "",
+                    modifier = Modifier.matchParentSize().alpha(0.24f),
+                    radius = 0,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.14f), Color.Transparent),
+                            start = Offset(shimmerProgress * 800f, 0f),
+                            end = Offset((shimmerProgress + 0.45f) * 800f, 260f),
+                        ),
+                    ),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isCyber) {
+                            Modifier
+                        } else {
+                            Modifier.background(Brush.horizontalGradient(listOf(primaryColor.copy(alpha = 0.36f), accent.copy(alpha = 0.16f))))
+                        },
+                    )
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "VEYRA RECAP · ${edition.year}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = accent,
+                    )
+                    Text(
+                        text = "Tu Veyra Recap ${edition.year} ha llegado",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = buildString {
+                            append("${summary.totalMinutes} min escuchando música")
+                            if (topArtist.isNotBlank()) append(" · Artista #1: $topArtist")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onViewRecap,
+                        shape = if (isCyber) VeyraCyber.shape else CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = highlight,
+                            contentColor = Color(0xFF080B16),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    ) {
+                        Text("▶ Ver Recap", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White.copy(alpha = 0.72f))
+                }
+            }
+        }
     }
 }

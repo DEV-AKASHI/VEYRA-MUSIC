@@ -68,15 +68,62 @@ val EQ_PRESETS: List<EqualizerPreset> = listOf(
     EqualizerPreset("rnb", "R&B", listOf(5f, 6f, 3f, 1f, -1f, 0f, 2f, 2f, 3f, 4f)),
 )
 
-/** Complete configuration for the 10-band equalizer. */
+/** Perfil acústico según el dispositivo de salida o preferencia del oyente. */
+enum class AudioOutputProfile {
+    AUTO,
+    HEADPHONES,
+    SPEAKERS,
+    PURE,
+}
+
+/** Single parametric EQ band with configurable filter type, frequency, gain and Q. */
+data class PeqBand(
+    val filterType: String = "PEAKING",
+    val frequencyHz: Float,
+    val gainDb: Float = 0f,
+    val q: Float = 1.0f,
+) {
+    val clampedFrequencyHz: Float get() = frequencyHz.coerceIn(20f, 20_000f)
+    val clampedGainDb: Float get() = gainDb.coerceIn(EqualizerConfig.MIN_GAIN_DB, EqualizerConfig.MAX_GAIN_DB)
+    val clampedQ: Float get() = q.coerceIn(0.25f, 12.0f)
+}
+
+fun defaultPeqBands(): List<PeqBand> = EQ_BANDS.map { band ->
+    PeqBand(filterType = "PEAKING", frequencyHz = band.frequencyHz.toFloat(), gainDb = 0f, q = 1.0f)
+}
+
+/** Complete configuration for the 10-band equalizer and Veyra Pro DSP. */
 data class EqualizerConfig(
     val enabled: Boolean = false,
     val presetId: String = "flat",
     val gains: List<Float> = List(10) { 0f },
+    val eqMode: String = "GRAPHIC",
+    val peqBands: List<PeqBand> = defaultPeqBands(),
     val preampDb: Float = 0f,
     val bassBoost: Float = 0f,
     val limiterEnabled: Boolean = true,
     val crossfeedEnabled: Boolean = false,
+    val crossfeedPreset: String = "BS2B",
+    val crossfeedCutoffHz: Float = 700f,
+    val crossfeedLevel: Float = 0.24f,
+    val spatialEnabled: Boolean = false,
+    val spatialWidth: Float = 0.45f,
+    val outputProfile: AudioOutputProfile = AudioOutputProfile.AUTO,
+    val autoHeadroom: Boolean = true,
+    val loudnessContour: Boolean = false,
+    val adaptiveHardwareTuning: Boolean = true,
+    val balance: Float = 0f,
+    val monoFold: Boolean = false,
+    val subBassExciter: Float = 0f,
+    val autoEqModelMatch: Boolean = true,
+    val headphoneProfileId: String = "",
+    val headphoneCurveStyle: String = "HARMAN",
+    val tubeWarmth: Float = 0f,
+    val firImpulseId: String = "off",
+    val customFirName: String = "",
+    val dynamicClarity: Float = 0f,
+    val replayGainEnabled: Boolean = false,
+    val nightModeEnabled: Boolean = false,
 ) {
     /** Clamped band gains within -12 dB to +12 dB. */
     val clampedGains: List<Float>
@@ -92,6 +139,48 @@ data class EqualizerConfig(
     /** Clamped bass boost between 0.0 (off) and 1.0 (max). */
     val clampedBassBoost: Float
         get() = max(0f, min(1f, bassBoost))
+
+    /** Clamped 3D spatial width between 0.0 and 1.0. */
+    val clampedSpatialWidth: Float
+        get() = max(0f, min(1f, spatialWidth))
+
+    /** Clamped stereo balance between -1.0 (left) and +1.0 (right). */
+    val clampedBalance: Float
+        get() = max(-1f, min(1f, balance))
+
+    /** Clamped sub-bass harmonic exciter amount between 0.0 and 1.0. */
+    val clampedSubBassExciter: Float
+        get() = max(0f, min(1f, subBassExciter))
+
+    /** Clamped asymmetric tube warmth amount between 0.0 and 1.0. */
+    val clampedTubeWarmth: Float
+        get() = max(0f, min(1f, tubeWarmth))
+
+    /** Clamped dynamic transient clarity amount between 0.0 and 1.0. */
+    val clampedDynamicClarity: Float
+        get() = max(0f, min(1f, dynamicClarity))
+
+    /** Clamped crossfeed low-pass cutoff (500–900 Hz). */
+    val clampedCrossfeedCutoffHz: Float
+        get() = crossfeedCutoffHz.coerceIn(500f, 900f)
+
+    /** Clamped crossfeed inter-channel bleed level (0.05–0.45). */
+    val clampedCrossfeedLevel: Float
+        get() = crossfeedLevel.coerceIn(0.05f, 0.45f)
+
+    /** Resolved (cutoffHz, feedLevel) for active Crossfeed Pro preset. */
+    fun effectiveCrossfeedParams(): Pair<Float, Float> = when (crossfeedPreset) {
+        "CHU_MOY" -> 700f to 0.30f
+        "MEIER" -> 650f to 0.20f
+        "CUSTOM" -> clampedCrossfeedCutoffHz to clampedCrossfeedLevel
+        else -> 700f to 0.24f
+    }
+
+    /** Normalized 10-band PEQ list. */
+    val clampedPeqBands: List<PeqBand>
+        get() = (0 until 10).map { i ->
+            peqBands.getOrNull(i) ?: PeqBand("PEAKING", EQ_BANDS[i].frequencyHz.toFloat(), 0f, 1.0f)
+        }
 
     companion object {
         const val MIN_GAIN_DB = -12f

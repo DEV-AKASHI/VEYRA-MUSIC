@@ -24,6 +24,8 @@
 <script>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import NeumorphicKnob from '../controls/NeumorphicKnob.vue';
+import { HEADPHONE_PROFILES } from '../../audio/engine/headphoneProfiles.js';
+import { FIR_PRESETS } from '../../audio/engine/firImpulses.js';
 
 export default {
   name: 'AudioEngineSection',
@@ -34,6 +36,8 @@ export default {
   setup(props) {
     const spectrum = ref(Array.from({ length: 32 }, () => 0));
     const profileInput = ref(null);
+    const firInput = ref(null);
+    const selectedPeqIndex = ref(0);
     let animationFrame = 0;
 
     const autoEqStatus = computed(() => {
@@ -49,13 +53,64 @@ export default {
     const responsePath = computed(() => {
       const config = props.app.audioEngineConfig.value || props.app.audioEngineConfig;
       const autoGains = props.app.audioEngineAutoGains.value || props.app.audioEngineAutoGains;
-      const gains = config?.autoEqEnabled ? autoGains : (config?.gains || []);
+      const gains = config?.autoEqEnabled
+        ? autoGains
+        : (config?.eqMode === 'parametric'
+          ? (config?.peqBands || []).map((b) => Number(b.gainDb) || 0)
+          : (config?.gains || []));
       const points = gains.map((gain, index) => {
         const x = 8 + (index * 284) / Math.max(1, gains.length - 1);
         const y = Math.max(8, Math.min(112, 60 - Number(gain || 0) * 4));
         return `${x},${y}`;
       });
       return points.length ? `M ${points.join(' L ')}` : 'M 8,60 L 292,60';
+    });
+
+    const activePeqBand = computed(() => {
+      const config = props.app.audioEngineConfig.value || props.app.audioEngineConfig;
+      return config?.peqBands?.[selectedPeqIndex.value] || {
+        filterType: 'peaking',
+        frequencyHz: 1000,
+        gainDb: 0,
+        q: 1.0
+      };
+    });
+
+    function setEqMode(mode) {
+      const config = props.app.audioEngineConfig.value;
+      if (!config) return;
+      props.app.audioEngineConfig.value = {
+        ...config,
+        enabled: true,
+        eqEnabled: true,
+        autoEqEnabled: false,
+        eqMode: mode === 'parametric' ? 'parametric' : 'graphic'
+      };
+    }
+
+    function updatePeqBand(patch) {
+      const config = props.app.audioEngineConfig.value;
+      if (!config?.peqBands) return;
+      const next = config.peqBands.map((band, idx) =>
+        idx === selectedPeqIndex.value ? { ...band, ...patch } : band
+      );
+      props.app.audioEngineConfig.value = {
+        ...config,
+        enabled: true,
+        eqEnabled: true,
+        autoEqEnabled: false,
+        eqMode: 'parametric',
+        peqBands: next
+      };
+    }
+
+    const firOptions = computed(() => {
+      const config = props.app.audioEngineConfig.value || props.app.audioEngineConfig;
+      const list = [...FIR_PRESETS];
+      if (config?.customFirName || config?.firImpulseId === 'custom') {
+        list.push({ id: 'custom', label: config.customFirName || 'Custom IR' });
+      }
+      return list;
     });
 
     function updateSpectrum() {
@@ -74,13 +129,38 @@ export default {
       }
     }
 
+    async function importFir(event) {
+      try {
+        await props.app.importCustomFirImpulse?.(event.target.files?.[0]);
+      } catch (error) {
+        props.app.audioEngineMessage.value = error.message || 'No se pudo importar el impulso FIR.';
+      } finally {
+        event.target.value = '';
+      }
+    }
+
     onMounted(() => {
       updateSpectrum();
       props.app.loadAudioOutputDevices?.();
     });
     onBeforeUnmount(() => window.cancelAnimationFrame(animationFrame));
 
-    return { ...props.app, spectrum, profileInput, responsePath, autoEqStatus, importProfile };
+    return {
+      ...props.app,
+      spectrum,
+      profileInput,
+      firInput,
+      selectedPeqIndex,
+      activePeqBand,
+      headphoneProfiles: HEADPHONE_PROFILES,
+      firOptions,
+      responsePath,
+      autoEqStatus,
+      setEqMode,
+      updatePeqBand,
+      importProfile,
+      importFir
+    };
   }
 };
 </script>
@@ -139,18 +219,107 @@ export default {
 
     <div class="audio-engine__presets" :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled || !audioEngineConfig.eqEnabled }">
       <button
+        type="button"
+        class="settings-option"
+        :class="{ 'settings-option--active': audioEngineConfig.eqMode !== 'parametric' }"
+        :disabled="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+        @click="setEqMode('graphic')"
+      >Gráfico 10B</button>
+      <button
+        type="button"
+        class="settings-option"
+        :class="{ 'settings-option--active': audioEngineConfig.eqMode === 'parametric' }"
+        :disabled="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+        @click="setEqMode('parametric')"
+      >PEQ Pro (Paramétrico)</button>
+      <button
         v-for="preset in audioEnginePresets"
         :key="preset.value"
         type="button"
         class="settings-option"
-        :class="{ 'settings-option--active': audioEngineActivePreset === preset.value }"
-        :aria-pressed="audioEngineActivePreset === preset.value"
+        :class="{ 'settings-option--active': audioEngineConfig.eqMode !== 'parametric' && audioEngineActivePreset === preset.value }"
+        :aria-pressed="audioEngineConfig.eqMode !== 'parametric' && audioEngineActivePreset === preset.value"
         :disabled="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
         @click="applyAudioEnginePreset(preset.value)"
       >{{ $t(`settings.ui.optionLabels.eqPresets.${preset.value}`) }}</button>
     </div>
 
-    <div class="audio-engine__equalizer" :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled || !audioEngineConfig.eqEnabled }">
+    <div
+      v-if="audioEngineConfig.eqMode === 'parametric'"
+      class="audio-engine__peq"
+      :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled || !audioEngineConfig.eqEnabled }"
+      style="display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);"
+    >
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <button
+          v-for="(band, index) in audioEngineConfig.peqBands"
+          :key="index"
+          type="button"
+          class="settings-option"
+          :class="{ 'settings-option--active': selectedPeqIndex === index }"
+          :disabled="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+          @click="selectedPeqIndex = index"
+        >B{{ index + 1 }} · {{ band.frequencyHz >= 1000 ? `${(band.frequencyHz / 1000).toFixed(1)}k` : Math.round(band.frequencyHz) }}</button>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+        <button
+          v-for="opt in [{ id: 'peaking', label: 'Peaking' }, { id: 'lowshelf', label: 'Low Shelf' }, { id: 'highshelf', label: 'High Shelf' }]"
+          :key="opt.id"
+          type="button"
+          class="settings-option"
+          :class="{ 'settings-option--active': activePeqBand.filterType === opt.id }"
+          :disabled="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+          @click="updatePeqBand({ filterType: opt.id })"
+        >{{ opt.label }}</button>
+      </div>
+      <div class="settings-row settings-row--slider">
+        <div class="settings-row__copy"><label>Frecuencia</label></div>
+        <div class="settings-slider">
+          <q-slider
+            :model-value="activePeqBand.frequencyHz"
+            :min="20"
+            :max="20000"
+            :step="10"
+            :disable="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+            color="primary"
+            @update:model-value="(val) => updatePeqBand({ frequencyHz: Number(val) })"
+          />
+          <output>{{ Math.round(activePeqBand.frequencyHz) }} Hz</output>
+        </div>
+      </div>
+      <div class="settings-row settings-row--slider">
+        <div class="settings-row__copy"><label>Ganancia</label></div>
+        <div class="settings-slider">
+          <q-slider
+            :model-value="activePeqBand.gainDb"
+            :min="-12"
+            :max="12"
+            :step="0.5"
+            :disable="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+            color="primary"
+            @update:model-value="(val) => updatePeqBand({ gainDb: Number(val) })"
+          />
+          <output>{{ Number(activePeqBand.gainDb).toFixed(1) }} dB</output>
+        </div>
+      </div>
+      <div class="settings-row settings-row--slider">
+        <div class="settings-row__copy"><label>Factor Q</label></div>
+        <div class="settings-slider">
+          <q-slider
+            :model-value="activePeqBand.q"
+            :min="0.25"
+            :max="12"
+            :step="0.05"
+            :disable="!audioEngineConfig.enabled || !audioEngineConfig.eqEnabled"
+            color="primary"
+            @update:model-value="(val) => updatePeqBand({ q: Number(val) })"
+          />
+          <output>{{ Number(activePeqBand.q).toFixed(2) }}</output>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="audio-engine__equalizer" :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled || !audioEngineConfig.eqEnabled }">
       <label v-for="(band, index) in audioEngineBands" :key="band.frequency" class="audio-engine__band">
         <output>{{ Number(audioEngineConfig.gains[index]).toFixed(1) }}</output>
         <input
@@ -214,6 +383,214 @@ export default {
         <p>{{ $t('ui.settingsExtras.dynamicLevelingDescription') }}</p>
       </div>
       <q-toggle id="settings-engine-leveling" v-model="volumeNormalizationEnabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-headroom">{{ $t('ui.settingsExtras.autoHeadroom') }}</label>
+        <p>{{ $t('ui.settingsExtras.autoHeadroomDescription') }}</p>
+      </div>
+      <q-toggle id="settings-engine-headroom" v-model="audioEngineConfig.autoHeadroom" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-loudness">{{ $t('ui.settingsExtras.loudnessContour') }}</label>
+        <p>{{ $t('ui.settingsExtras.loudnessContourDescription') }}</p>
+      </div>
+      <q-toggle id="settings-engine-loudness" v-model="audioEngineConfig.loudnessContour" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-limiter">{{ $t('ui.settingsExtras.safetyLimiter') }}</label>
+        <p>{{ $t('ui.settingsExtras.safetyLimiterDescription') }}</p>
+      </div>
+      <q-toggle id="settings-engine-limiter" v-model="audioEngineConfig.limiterEnabled" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-crossfeed">{{ $t('ui.settingsExtras.bs2bCrossfeed') }}</label>
+        <p>{{ $t('ui.settingsExtras.bs2bCrossfeedDescription') }}</p>
+      </div>
+      <q-toggle id="settings-engine-crossfeed" v-model="audioEngineConfig.crossfeedEnabled" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div v-if="audioEngineConfig.crossfeedEnabled" class="audio-engine__presets" :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled }">
+      <button
+        v-for="cf in [{ id: 'bs2b', label: 'BS2B' }, { id: 'chu_moy', label: 'Chu Moy' }, { id: 'meier', label: 'Jan Meier' }, { id: 'custom', label: 'Custom' }]"
+        :key="cf.id"
+        type="button"
+        class="settings-option"
+        :class="{ 'settings-option--active': audioEngineConfig.crossfeedPreset === cf.id }"
+        :disabled="!audioEngineConfig.enabled"
+        @click="audioEngineConfig.crossfeedPreset = cf.id"
+      >{{ cf.label }}</button>
+    </div>
+
+    <div v-if="audioEngineConfig.crossfeedEnabled && audioEngineConfig.crossfeedPreset === 'custom'" class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy"><label>Corte Crossfeed</label></div>
+      <div class="settings-slider">
+        <q-slider v-model="audioEngineConfig.crossfeedCutoffHz" :min="500" :max="900" :step="10" :disable="!audioEngineConfig.enabled" color="primary" />
+        <output>{{ Math.round(audioEngineConfig.crossfeedCutoffHz) }} Hz</output>
+      </div>
+    </div>
+
+    <div v-if="audioEngineConfig.crossfeedEnabled && audioEngineConfig.crossfeedPreset === 'custom'" class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy"><label>Nivel Crossfeed</label></div>
+      <div class="settings-slider">
+        <q-slider v-model="audioEngineConfig.crossfeedLevel" :min="0.05" :max="0.45" :step="0.01" :disable="!audioEngineConfig.enabled" color="primary" />
+        <output>{{ Math.round(Number(audioEngineConfig.crossfeedLevel) * 100) }}%</output>
+      </div>
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-replaygain">ReplayGain (-14 LUFS sin compresión)</label>
+        <p>Ajusta la ganancia estática de cada pista usando metadatos EBU R128 sin aplastar el rango dinámico.</p>
+      </div>
+      <q-toggle id="settings-engine-replaygain" v-model="audioEngineConfig.replayGainEnabled" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-nightmode">Modo Nocturno (DRC Inteligente)</label>
+        <p>Eleva pasajes suaves y controla picos fuertes para escuchar de noche a bajo volumen.</p>
+      </div>
+      <q-toggle id="settings-engine-nightmode" v-model="audioEngineConfig.nightModeEnabled" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-mono">Modo Mono limpio</label>
+        <p>Suma L+R con ganancia compensada para usar un solo auricular o altavoz mono.</p>
+      </div>
+      <q-toggle id="settings-engine-mono" v-model="audioEngineConfig.monoFold" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div class="settings-row audio-engine__output-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-headphone-profile">AutoEQ por modelo de audífono ({{ headphoneProfiles.length }} modelos)</label>
+        <p>Aplica curvas Harman u Oficiales para QCY, Sony, Apple, Samsung, Nothing, Bose, Sennheiser y más.</p>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <select
+          id="settings-headphone-profile"
+          class="audio-engine__select"
+          :value="audioEngineConfig.headphoneProfileId"
+          :disabled="!audioEngineConfig.enabled"
+          @change="(e) => applyHeadphoneProfile(e.target.value, audioEngineConfig.headphoneCurveStyle)"
+        >
+          <option value="">Automático (detectar salida)</option>
+          <option v-for="hp in headphoneProfiles" :key="hp.id" :value="hp.id">{{ hp.displayName }}</option>
+        </select>
+        <button
+          type="button"
+          class="settings-option"
+          :class="{ 'settings-option--active': audioEngineConfig.headphoneCurveStyle !== 'OFFICIAL' }"
+          :disabled="!audioEngineConfig.enabled"
+          @click="applyHeadphoneProfile(audioEngineConfig.headphoneProfileId, 'HARMAN')"
+        >Harman</button>
+        <button
+          type="button"
+          class="settings-option"
+          :class="{ 'settings-option--active': audioEngineConfig.headphoneCurveStyle === 'OFFICIAL' }"
+          :disabled="!audioEngineConfig.enabled"
+          @click="applyHeadphoneProfile(audioEngineConfig.headphoneProfileId, 'OFFICIAL')"
+        >Oficial</button>
+      </div>
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label>Convolver FIR (Impulso Acústico)</label>
+        <p>Fase lineal de estudio, Mastering Pro o importa tu propio archivo .wav / .irs.</p>
+      </div>
+      <button type="button" class="settings-button" :disabled="!audioEngineConfig.enabled" @click="firInput?.click()">
+        <q-icon name="upload" />Importar .wav / .irs
+      </button>
+      <input ref="firInput" class="audio-engine__file" type="file" accept=".wav,.irs,audio/wav" @change="importFir" />
+    </div>
+
+    <div class="audio-engine__presets" :class="{ 'audio-engine__disabled': !audioEngineConfig.enabled }">
+      <button
+        v-for="fir in firOptions"
+        :key="fir.id"
+        type="button"
+        class="settings-option"
+        :class="{ 'settings-option--active': audioEngineConfig.firImpulseId === fir.id }"
+        :disabled="!audioEngineConfig.enabled"
+        @click="audioEngineConfig.firImpulseId = fir.id"
+      >{{ fir.label }}</button>
+    </div>
+
+    <div class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy"><label>Calidez de Bulbos (Tube Warmth 2x)</label></div>
+      <div class="settings-slider">
+        <q-slider v-model="audioEngineConfig.tubeWarmth" :min="0" :max="1" :step="0.05" :disable="!audioEngineConfig.enabled" color="primary" />
+        <output>{{ Math.round(Number(audioEngineConfig.tubeWarmth) * 100) }}%</output>
+      </div>
+    </div>
+
+    <div class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy"><label>Claridad Dinámica</label></div>
+      <div class="settings-slider">
+        <q-slider v-model="audioEngineConfig.dynamicClarity" :min="0" :max="1" :step="0.05" :disable="!audioEngineConfig.enabled" color="primary" />
+        <output>{{ Math.round(Number(audioEngineConfig.dynamicClarity) * 100) }}%</output>
+      </div>
+    </div>
+
+    <div class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy"><label>Excitador Armónico Sub-Bass</label></div>
+      <div class="settings-slider">
+        <q-slider v-model="audioEngineConfig.subBassExciter" :min="0" :max="1" :step="0.05" :disable="!audioEngineConfig.enabled" color="primary" />
+        <output>{{ Math.round(Number(audioEngineConfig.subBassExciter) * 100) }}%</output>
+      </div>
+    </div>
+
+    <div class="settings-row" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-engine-spatial">{{ $t('ui.settingsExtras.spatialStage') }}</label>
+        <p>{{ $t('ui.settingsExtras.spatialStageDescription') }}</p>
+      </div>
+      <q-toggle id="settings-engine-spatial" v-model="audioEngineConfig.spatialEnabled" :disable="!audioEngineConfig.enabled" color="primary" />
+    </div>
+
+    <div v-if="audioEngineConfig.spatialEnabled" class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled }">
+      <div class="settings-row__copy">
+        <label for="settings-spatial-width">{{ $t('ui.settingsExtras.spatialWidth') }}</label>
+      </div>
+      <div class="settings-slider">
+        <q-slider
+          id="settings-spatial-width"
+          v-model="audioEngineConfig.spatialWidth"
+          :min="0.1"
+          :max="1"
+          :step="0.05"
+          :disable="!audioEngineConfig.enabled"
+          color="primary"
+        />
+        <output>{{ Math.round(Number(audioEngineConfig.spatialWidth) * 100) }}%</output>
+      </div>
+    </div>
+
+    <div class="settings-row settings-row--slider" :class="{ 'settings-row--disabled': !audioEngineConfig.enabled || (!audioEngineConfig.eqEnabled && !audioEngineConfig.autoEqEnabled) }">
+      <div class="settings-row__copy">
+        <label for="settings-bass-boost">{{ $t('ui.settingsExtras.bassBoost') }}</label>
+      </div>
+      <div class="settings-slider">
+        <q-slider
+          id="settings-bass-boost"
+          v-model="audioEngineConfig.bassBoost"
+          :min="0"
+          :max="1"
+          :step="0.05"
+          :disable="!audioEngineConfig.enabled || (!audioEngineConfig.eqEnabled && !audioEngineConfig.autoEqEnabled)"
+          color="primary"
+        />
+        <output>{{ Math.round(Number(audioEngineConfig.bassBoost) * 100) }}%</output>
+      </div>
     </div>
 
     <div class="settings-row settings-row--slider">

@@ -146,7 +146,7 @@ fun NowPlayingScreen(
     mixProgress: Float? = null,
     showBitrate: Boolean = false,
     bitrateKbps: Int = 0,
-    isQobuz: Boolean = false,
+    sourceFormat: String = "",
     remoteVolume: Float = 1f,
     onRemoteVolumeChange: (Float) -> Unit = {},
     onBack: () -> Unit,
@@ -192,6 +192,10 @@ fun NowPlayingScreen(
     var sharedLyricQuote by remember { mutableStateOf<List<String>>(emptyList()) }
     val dspDeckActive = (settings.crossfadeEnabled && settings.smartCrossfade) || settings.equalizerConfig.enabled
     val currentOutput by dev.sfg.veyra.mobile.audio.rememberAudioOutput()
+    val hardwareCaps by dev.sfg.veyra.mobile.audio.rememberAudioHardwareCapabilities()
+    var showHardwareNotice by remember { mutableStateOf(false) }
+    var hardwareNoticeMessage by remember { mutableStateOf("") }
+    var lastOutputSignature by remember { mutableStateOf<String?>(null) }
     val outputBucket = when (currentOutput.type) {
         dev.sfg.veyra.mobile.audio.AudioOutputType.BLUETOOTH_HEADPHONES,
         dev.sfg.veyra.mobile.audio.AudioOutputType.BLUETOOTH_EARBUDS,
@@ -200,6 +204,68 @@ fun NowPlayingScreen(
         dev.sfg.veyra.mobile.audio.AudioOutputType.USB,
         dev.sfg.veyra.mobile.audio.AudioOutputType.WIRED_HEADPHONES -> "WIRED_USB"
         else -> "SPEAKER"
+    }
+
+    LaunchedEffect(
+        currentOutput.type,
+        currentOutput.name,
+        hardwareCaps.hasDolbyAtmos,
+        hardwareCaps.bluetoothCodec,
+        hardwareCaps.systemSpatializerEnabled,
+        hardwareCaps.maxSampleRateHz,
+        hardwareCaps.maxBitDepth,
+    ) {
+        val eq = settings.equalizerConfig
+        val curveStyle = if (eq.headphoneCurveStyle == "OFFICIAL") {
+            dev.sfg.veyra.mobile.audio.HeadphoneCurveStyle.OFFICIAL_SIGNATURE
+        } else {
+            dev.sfg.veyra.mobile.audio.HeadphoneCurveStyle.AUTOEQ_HARMAN
+        }
+        val activeProfile = if (eq.headphoneProfileId.isNotBlank()) {
+            dev.sfg.veyra.mobile.audio.AutoEqCatalog.findById(eq.headphoneProfileId)
+        } else if (eq.autoEqModelMatch && currentOutput.isHeadphoneLike) {
+            dev.sfg.veyra.mobile.audio.AutoEqCatalog.matchDevice(currentOutput.name)
+        } else null
+
+        if (activeProfile != null && eq.headphoneProfileId.isBlank() && eq.presetId != activeProfile.id) {
+            onSettings(
+                settings.copy(
+                    equalizerConfig = eq.copy(
+                        enabled = true,
+                        presetId = activeProfile.id,
+                        gains = activeProfile.gainsFor(curveStyle),
+                    ),
+                ),
+            )
+        }
+
+        val signature = "${currentOutput.type}|${currentOutput.name}|${hardwareCaps.hasDolbyAtmos}|${hardwareCaps.bluetoothCodec}|${hardwareCaps.systemSpatializerEnabled}"
+        if (lastOutputSignature != signature) {
+            val isFirst = lastOutputSignature == null
+            lastOutputSignature = signature
+            if (!isFirst || hardwareCaps.hasDolbyAtmos || hardwareCaps.isHiResCapable || activeProfile != null) {
+                val hasRealBtCodec = hardwareCaps.bluetoothCodec.isNotBlank() &&
+                    hardwareCaps.bluetoothCodec != "Bluetooth A2DP"
+                val detectedTech = when {
+                    hardwareCaps.hasDolbyAtmos -> "Dolby Atmos"
+                    hardwareCaps.isHiResCapable && hasRealBtCodec -> hardwareCaps.bluetoothCodec
+                    hardwareCaps.isHiResCapable -> "Hi-Res ${hardwareCaps.maxBitDepth}-bit"
+                    hasRealBtCodec -> hardwareCaps.bluetoothCodec
+                    hardwareCaps.systemSpatializerEnabled -> "Audio Espacial"
+                    currentOutput.type == dev.sfg.veyra.mobile.audio.AudioOutputType.USB -> "USB-DAC"
+                    currentOutput.type == dev.sfg.veyra.mobile.audio.AudioOutputType.WIRED_HEADPHONES -> "Cable directo"
+                    currentOutput.isPhoneItself -> "Altavoz"
+                    else -> currentOutput.name
+                }
+                hardwareNoticeMessage = when {
+                    activeProfile != null -> "$detectedTech · ${activeProfile.brand} AutoEQ"
+                    else -> "$detectedTech detectado · Audio adaptado"
+                }
+                showHardwareNotice = true
+                kotlinx.coroutines.delay(3600L)
+                showHardwareNotice = false
+            }
+        }
     }
 
     LaunchedEffect(outputBucket, settings.autoEqByOutputEnabled) {
@@ -508,7 +574,6 @@ fun NowPlayingScreen(
                     mixProgress = activeMixProgress,
                     showBitrate = showBitrate,
                     bitrateKbps = bitrateKbps,
-                    isQobuz = isQobuz,
                     remoteVolume = remoteVolume,
                     dragHandle = dragHandle,
                     onRemoteVolumeChange = onRemoteVolumeChange,
@@ -567,7 +632,6 @@ fun NowPlayingScreen(
                     mixProgress = activeMixProgress,
                     showBitrate = showBitrate,
                     bitrateKbps = bitrateKbps,
-                    isQobuz = isQobuz,
                     remoteVolume = remoteVolume,
                     dragHandle = dragHandle,
                     onRemoteVolumeChange = onRemoteVolumeChange,
@@ -777,7 +841,6 @@ fun NowPlayingScreen(
                         mixProgress = activeMixProgress,
                         showBitrate = showBitrate,
                         bitrateKbps = bitrateKbps,
-                        isQobuz = isQobuz,
                         remoteVolume = remoteVolume,
                         lyricsActive = lyricsOpen,
                         queueActive = queueOpen,
@@ -826,6 +889,24 @@ fun NowPlayingScreen(
                     .padding(top = 52.dp, end = 16.dp),
             )
         }
+
+        val videoToggleVisible = !musicVideo.playing && (musicVideo.available || musicVideo.checking)
+        dev.sfg.veyra.mobile.ui.components.AudioHardwareNoticePill(
+            visible = showHardwareNotice && !musicVideo.playing,
+            message = hardwareNoticeMessage,
+            onClick = {
+                showHardwareNotice = false
+                showSignalPath = true
+            },
+            modifier = Modifier
+                .align(if (videoToggleVisible) Alignment.TopStart else Alignment.TopCenter)
+                .systemBarsPadding()
+                .padding(
+                    top = 62.dp,
+                    start = 20.dp,
+                    end = if (videoToggleVisible) 168.dp else 20.dp,
+                ),
+        )
     }
 
     if (sleepTimerDialogOpen) {
@@ -895,7 +976,7 @@ fun NowPlayingScreen(
         dev.sfg.veyra.mobile.ui.components.AudioSignalPathSheet(
             open = showSignalPath,
             onDismiss = { showSignalPath = false },
-            sourceFormat = if (isQobuz) "Qobuz FLAC" else "YouTube Audio",
+            sourceFormat = sourceFormat.ifBlank { if (bitrateKbps > 320) "FLAC Lossless" else "Stream Audio" },
             bitrateKbps = bitrateKbps,
             output = currentOutput,
             settings = settings,

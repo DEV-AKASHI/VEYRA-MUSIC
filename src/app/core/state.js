@@ -91,6 +91,7 @@ export function installState(ctx) {
     queueLayout: DEFAULT_QUEUE_LAYOUT,
     youtubeHistoryEnabled: true,
     discordRpcEnabled: true,
+    fanartApiKey: '',
     immersiveBackgroundsEnabled: true,
     hiddenHomeSectionIds: [],
     hiddenSidebarItemIds: [],
@@ -149,6 +150,9 @@ export function installState(ctx) {
       discordRpcEnabled: typeof preferences.discordRpcEnabled === 'boolean'
         ? preferences.discordRpcEnabled
         : ctx.DEFAULT_USER_PREFERENCES.discordRpcEnabled,
+      fanartApiKey: typeof preferences.fanartApiKey === 'string'
+        ? preferences.fanartApiKey.trim()
+        : ctx.DEFAULT_USER_PREFERENCES.fanartApiKey,
       graphicsMode: normalizeGraphicsMode(preferences.graphicsMode),
       immersiveBackgroundsEnabled: typeof preferences.immersiveBackgroundsEnabled === 'boolean'
         ? preferences.immersiveBackgroundsEnabled
@@ -469,6 +473,7 @@ export function installState(ctx) {
   ctx.queueLayout = ref(ctx.initialUserPreferences.queueLayout);
   ctx.youtubeHistoryEnabled = ref(ctx.initialUserPreferences.youtubeHistoryEnabled);
   ctx.discordRpcEnabled = ref(ctx.initialUserPreferences.discordRpcEnabled);
+  ctx.fanartApiKey = ref(ctx.initialUserPreferences.fanartApiKey);
   ctx.graphicsMode = ref(ctx.initialUserPreferences.graphicsMode);
   ctx.graphicsModeApplied = ref(ctx.initialUserPreferences.graphicsMode);
   ctx.graphicsModeIntegratedSupported = ref(false);
@@ -525,6 +530,7 @@ export function installState(ctx) {
     ctx.youtubeHistoryEnabled.value = defaults.youtubeHistoryEnabled;
     ctx.customAccentColor.value = defaults.customAccentColor;
     ctx.discordRpcEnabled.value = defaults.discordRpcEnabled;
+    ctx.fanartApiKey.value = defaults.fanartApiKey;
     ctx.graphicsMode.value = defaults.graphicsMode;
     ctx.immersiveBackgroundsEnabled.value = defaults.immersiveBackgroundsEnabled;
     ctx.immersiveBackgroundIntensity.value = defaults.immersiveBackgroundIntensity;

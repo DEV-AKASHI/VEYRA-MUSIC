@@ -83,6 +83,11 @@ export function wsolaProcessingCompatible({
   if (!audioEngineConfig?.enabled) return true;
   // Preamp is only active as part of the manual-EQ branch.
   if (audioEngineConfig.eqEnabled || audioEngineConfig.autoEqEnabled) return false;
+  if (audioEngineConfig.nightModeEnabled || audioEngineConfig.replayGainEnabled) return false;
+  if (audioEngineConfig.crossfeedEnabled || audioEngineConfig.monoFold) return false;
+  if (Number(audioEngineConfig.tubeWarmth) > 0.01 || Number(audioEngineConfig.subBassExciter) > 0.01) return false;
+  if (Number(audioEngineConfig.dynamicClarity) > 0.01) return false;
+  if (audioEngineConfig.firImpulseId && audioEngineConfig.firImpulseId !== 'off') return false;
   if (Math.abs(Number(audioEngineConfig.balance) || 0) > 0.001) return false;
   return Math.abs(Number(outgoingGainDb) || 0) <= 0.001 &&
     Math.abs(Number(incomingGainDb) || 0) <= 0.001;

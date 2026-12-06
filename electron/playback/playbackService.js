@@ -421,11 +421,13 @@ export function createPlaybackService({
       throw new Error('No playable Android VR audio companion format was returned by YouTube');
     }
 
+    const vrLoudness = Number(data?.playerConfig?.audioConfig?.loudnessDb);
     return {
       url: format.url,
       audioUrl: audioFormat?.url || '',
       format: formatMetadata(format),
       audioFormat: audioFormat ? formatMetadata(audioFormat) : null,
+      loudnessDb: Number.isFinite(vrLoudness) ? vrLoudness : null,
       mediaKind: wantsVideo ? 'video' : 'audio',
       cacheMetadata: cacheMetadata(options),
       userAgent: androidVrClient.userAgent,
@@ -564,6 +566,12 @@ export function createPlaybackService({
         throw new Error('No playable audio companion format was returned by InnerTube');
       }
       const candidateUrl = addPoToken(await format.decipher(yt.session.player), contentPoToken);
+      const infoLoudness = Number(
+        info?.player_config?.audio_config?.loudness_db
+        ?? info?.playerConfig?.audioConfig?.loudnessDb
+        ?? format?.loudness_db
+        ?? format?.loudnessDb
+      );
       const candidateEntry = {
         url: candidateUrl,
         audioUrl: audioFormat
@@ -571,6 +579,7 @@ export function createPlaybackService({
           : '',
         format: formatMetadata(format),
         audioFormat: audioFormat ? formatMetadata(audioFormat) : null,
+        loudnessDb: Number.isFinite(infoLoudness) ? infoLoudness : null,
         mediaKind: wantsVideo ? 'video' : 'audio',
         cacheMetadata: cacheMetadata(options),
         expiresAt: streamExpiresAt(candidateUrl)

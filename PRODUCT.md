@@ -29,7 +29,7 @@ Veyra combina reproducción móvil independiente con Smart Crossfade basado en a
 
 - Reproducción autónoma de música, cola, listas, álbumes, artistas, búsqueda, descargas y biblioteca local.
 - Smart Crossfade, Best Mix, análisis de pista, ecualizador, letras sincronizadas y artwork animado.
-- Integraciones: Veyra Connect LAN, Chromecast, Android Auto, Spotify Canvas, Qobuz, Discord, Last.fm, ListenBrainz y Supabase.
+- Integraciones: Veyra Connect LAN, Chromecast, Android Auto, Spotify Canvas, Discord, Last.fm, ListenBrainz y Supabase.
 - La lógica de ExoPlayer, DSP, Smart Crossfade, C++/JNI, autenticación, autorización, red, sincronización y almacenamiento persistente queda fuera de cualquier rediseño visual.
 - La UI se implementa en Kotlin y Jetpack Compose; el estado de cada pantalla debe seguir sus contratos y rutas existentes.
 

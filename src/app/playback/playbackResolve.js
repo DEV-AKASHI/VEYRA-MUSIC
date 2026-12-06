@@ -189,13 +189,15 @@ export function installPlaybackResolve(ctx) {
       authenticatedPlayback: Boolean(resolved.authenticatedPlayback),
       externalSource: resolved.externalSource || '',
       providerPlaybackId: resolved.providerPlaybackId || '',
-      qobuzTrackId: resolved.qobuzTrackId || null,
       matchMethod: resolved.matchMethod || '',
       matchConfidence: Number(resolved.matchConfidence || 0),
       hires: Boolean(resolved.hires),
       bitDepth: Number(resolved.bitDepth || 0),
       sampleRate: Number(resolved.sampleRate || 0),
       channels: Number(resolved.channels || 0),
+      loudnessDb: resolved.loudnessDb != null && Number.isFinite(Number(resolved.loudnessDb))
+        ? Number(resolved.loudnessDb)
+        : null,
       musicVideoAudioFallback: Boolean(resolved.musicVideoAudioFallback),
       musicVideoFallbackId: resolved.musicVideoFallbackId || '',
       thumbnail: item.thumbnail || resolved.thumbnail,

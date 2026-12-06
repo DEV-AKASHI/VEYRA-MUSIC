@@ -25,6 +25,9 @@ package dev.sfg.veyra.mobile.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -107,6 +110,8 @@ class VeyraPlaybackService : MediaLibraryService() {
     private lateinit var spareFilter: dev.sfg.veyra.mobile.playback.smart.TransitionFilter
     private lateinit var playerEq: dev.sfg.veyra.mobile.playback.EqualizerAudioProcessor
     private lateinit var spareEq: dev.sfg.veyra.mobile.playback.EqualizerAudioProcessor
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var capabilitiesCleanup: (() -> Unit)? = null
     /** Queue order as it was when shuffle went on, so turning it off can put the queue back. */
     private var unshuffledOrder: List<String> = emptyList()
     private val handler = Handler(Looper.getMainLooper())
@@ -122,12 +127,7 @@ class VeyraPlaybackService : MediaLibraryService() {
     /** La identidad exacta del cliente detrás de la última descarga de medios de cada URI estable de Veyra Music. */
     private val resolvedStreams = ConcurrentHashMap<String, ResolvedStream>()
 
-    /**
-     * Media3 can open the same stable URI from the active player, the spare crossfade player, and
-     * the whole-track prefetcher at the same time. Keep resolution itself single-flight per URI;
-     * otherwise each range request mints another Qobuz session and the last callback can replace
-     * the source metadata for the song that is actually playing.
-     */
+    /** Keep resolution single-flight per URI across active, spare, and prefetch callers. */
     private val streamResolutionLocks = ConcurrentHashMap<String, Any>()
 
     private val positionSaver =
@@ -192,18 +192,39 @@ class VeyraPlaybackService : MediaLibraryService() {
             }
         }
         analyzer.onAnalysed = {
-            handler.post { if (::player.isInitialized) prefetchAround(player) }
+            handler.post {
+                if (::player.isInitialized) {
+                    prefetchAround(player)
+                    updateReplayGainForPlayers()
+                }
+            }
         }
         playerFilter = dev.sfg.veyra.mobile.playback.smart.TransitionFilter()
         spareFilter = dev.sfg.veyra.mobile.playback.smart.TransitionFilter()
         playerEq = dev.sfg.veyra.mobile.playback.EqualizerAudioProcessor()
         spareEq = dev.sfg.veyra.mobile.playback.EqualizerAudioProcessor()
+        browseScope.launch { CustomFirWavLoader.loadPersisted(this@VeyraPlaybackService) }
+        registerRouteMonitor()
         browseScope.launch {
             graph.settings.settings.collect { settings ->
                 playerFilter.volumeNormalizationEnabled = settings.volumeNormalizationEnabled
                 spareFilter.volumeNormalizationEnabled = settings.volumeNormalizationEnabled
                 playerEq.config = settings.equalizerConfig
                 spareEq.config = settings.equalizerConfig
+                // Prevent OS Spatializer from stacking on top of manual Veyra 3D Spatial.
+                val eq = settings.equalizerConfig
+                val attrs = if (!eq.adaptiveHardwareTuning && eq.spatialEnabled) {
+                    AUDIO_ATTRIBUTES_NO_SYSTEM_SPATIAL
+                } else {
+                    AUDIO_ATTRIBUTES
+                }
+                handler.post {
+                    if (::player.isInitialized) {
+                        player.setAudioAttributes(attrs, true)
+                        updateReplayGainForPlayers()
+                    }
+                    if (::spare.isInitialized) spare.setAudioAttributes(attrs, false)
+                }
             }
         }
         player = buildPlayer(graph.http, handlesAudioFocus = true, filter = playerFilter, eqProcessor = playerEq)
@@ -310,10 +331,14 @@ class VeyraPlaybackService : MediaLibraryService() {
         incoming.addListener(playbackListener)
         player = incoming
         spare = outgoing
-        // The filters travel with their players, so the pair swaps too.
+        // The filters and EQ processors travel with their players, so both pairs swap.
         val heldFilter = playerFilter
         playerFilter = spareFilter
         spareFilter = heldFilter
+        val heldEq = playerEq
+        playerEq = spareEq
+        spareEq = heldEq
+        updateReplayGainForPlayers()
         mediaSession.player = VeyraSessionPlayer(incoming)
         persistPlayback()
         VeyraWidgetUpdater.onPlayerChanged(this, incoming)
@@ -394,6 +419,12 @@ class VeyraPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        audioDeviceCallback?.let { cb ->
+            (getSystemService(AUDIO_SERVICE) as? AudioManager)?.unregisterAudioDeviceCallback(cb)
+            audioDeviceCallback = null
+        }
+        capabilitiesCleanup?.invoke()
+        capabilitiesCleanup = null
         val finalSource = authoritativePlayer()
         if (finalSource != null) {
             persistPlayback(sync = true)
@@ -412,7 +443,6 @@ class VeyraPlaybackService : MediaLibraryService() {
         VeyraGraph.from(this).onClearStreamCache = null
         if (::analyzer.isInitialized) analyzer.release()
         if (::streamCache.isInitialized) streamCache.release()
-        VeyraGraph.from(this).qobuzResolver.release()
         resolvedStreams.clear()
         streamResolutionLocks.clear()
         super.onDestroy()
@@ -453,9 +483,6 @@ class VeyraPlaybackService : MediaLibraryService() {
                 val stableUri = original.uri.toString()
                 val lock = streamResolutionLocks.computeIfAbsent(stableUri) { Any() }
                 synchronized(lock) {
-                    // A single track can be opened by both ExoPlayer decks and by several cache
-                    // range workers. Reuse the first valid stream instead of re-running Qobuz
-                    // matching (which creates a new local session on every call).
                     val cached = cachedResolvedStream(stableUri)
                     if (cached != null) {
                         Log.d(TAG, "resolvingFactory: reusing resolved stream for $videoId")
@@ -469,56 +496,11 @@ class VeyraPlaybackService : MediaLibraryService() {
                     }
 
                     Log.d(TAG, "resolvingFactory: resolving videoId=$videoId")
-                    val graph = VeyraGraph.from(this@VeyraPlaybackService)
-                    val isMaxQuality = graph.settings.settings.value.audioQuality == dev.sfg.veyra.mobile.model.AudioQuality.MAX
-                    var qobuzStream: ResolvedStream? = null
-
-                    if (!isVideoRequest && isMaxQuality && !MediaItemMapper.requiresAuthenticatedDirect(original.uri) && !MediaItemMapper.requiresAuthenticatedHls(original.uri)) {
-                        val track = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main) {
-                            if (::player.isInitialized) {
-                                for (i in 0 until player.mediaItemCount) {
-                                    val item = player.getMediaItemAt(i)
-                                    if (item.mediaId == videoId) return@runBlocking MediaItemMapper.toTrack(item)
-                                }
-                            }
-                            null
-                        }
-                        if (track != null && !track.isUpload) {
-                            val qobuzResult = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching {
-                                    graph.qobuzResolver.resolve(
-                                        title = track.title,
-                                        artists = listOf(track.artist),
-                                        album = track.album,
-                                        durationMs = track.durationMs,
-                                        explicit = track.explicit,
-                                    )
-                                }.getOrNull()
-                            }
-                            if (qobuzResult != null) {
-                                Log.i(TAG, "resolvingFactory: resolved $videoId via Qobuz (${qobuzResult.bitrateKbps} kbps)")
-                                qobuzStream = ResolvedStream(
-                                    url = qobuzResult.streamUrl,
-                                    mimeType = "audio/flac",
-                                    expiresAtMs = System.currentTimeMillis() + 4 * 3600_000L,
-                                    bitrateKbps = qobuzResult.bitrateKbps,
-                                    isQobuz = true,
-                                    bitDepth = qobuzResult.bitDepth,
-                                    sampleRate = qobuzResult.sampleRate,
-                                    hires = qobuzResult.hires,
-                                )
-                            }
-                        }
-                    }
-
-                    val stream = qobuzStream ?: run {
-                        if (isVideoRequest) {
-                            streamResolver.resolveVideo(videoId)
-                        } else if (MediaItemMapper.requiresAuthenticatedDirect(original.uri)) {
+                    val stream = when {
+                        isVideoRequest -> streamResolver.resolveVideo(videoId)
+                        MediaItemMapper.requiresAuthenticatedDirect(original.uri) ->
                             streamResolver.resolveAuthenticatedDirect(videoId)
-                        } else {
-                            streamResolver.resolve(videoId)
-                        }
+                        else -> streamResolver.resolve(videoId)
                     }
                     resolvedStreams[stableUri] = stream
                     publishResolvedStream(stableUri, stream)
@@ -736,26 +718,70 @@ class VeyraPlaybackService : MediaLibraryService() {
         val graph = VeyraGraph.from(this)
         if (item == null) {
             graph.activeBitrate.value = 0
-            graph.activeTrackIsQobuz.value = false
+            graph.activeSourceFormat.value = ""
             return
         }
         val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
-        val resolved = uri?.let { cachedResolvedStream(it.toString()) }
         if (MediaItemMapper.isVideoUri(uri)) {
             graph.activeBitrate.value = 0
-            graph.activeTrackIsQobuz.value = false
+            graph.activeSourceFormat.value = ""
             return
         }
-        if (resolved != null && resolved.isQobuz) {
-            graph.activeBitrate.value = resolved.bitrateKbps
-            graph.activeTrackIsQobuz.value = true
-            return
-        }
-        graph.activeTrackIsQobuz.value = false
         val duration = player.duration.takeIf { it > 0 } ?: 0L
         val measured = uri?.let { streamCache.cachedBitrateKbps(it, duration) } ?: 0
         graph.activeBitrate.value =
             if (measured > 0) measured else streamResolver.knownBitrateKbps(item.mediaId)
+
+        val fmt = player.audioFormat
+        val resolverMime = streamResolver.knownMimeType(item.mediaId)
+        val combinedMime = resolverMime.ifBlank {
+            val mime = fmt?.sampleMimeType.orEmpty()
+            val codecs = fmt?.codecs.orEmpty()
+            if (codecs.isNotBlank() && mime.isNotBlank()) "$mime; codecs=\"$codecs\"" else codecs.ifBlank { mime }
+        }
+        graph.activeSourceFormat.value = formatSourceCodecLabel(
+            mimeType = combinedMime,
+            sampleRateHz = fmt?.sampleRate ?: 0,
+        )
+        updateReplayGainForPlayers()
+    }
+
+    /** Computes static EBU R128 / ReplayGain (-14 LUFS) trim without dynamic compression. */
+    private fun computeReplayGainDb(item: MediaItem?): Float {
+        if (item == null) return 0f
+        val mediaId = item.mediaId
+        if (mediaId.isBlank()) return 0f
+        val ytLoudness = streamResolver.knownLoudnessDb(mediaId)
+        if (ytLoudness != null && ytLoudness.isFinite()) {
+            return (-ytLoudness).coerceIn(-12f, 6f)
+        }
+        val track = runCatching { MediaItemMapper.toTrack(item) }.getOrNull() ?: return 0f
+        val energyCurve = analyzer.analysisFor(track).energyCurve
+        if (energyCurve.isNotEmpty()) {
+            var sumSq = 0.0
+            var count = 0
+            for (sample in energyCurve) {
+                val v = sample.energy
+                if (v > 0.01) {
+                    sumSq += v * v
+                    count++
+                }
+            }
+            if (count > 0) {
+                val rms = kotlin.math.sqrt(sumSq / count).coerceAtLeast(0.02)
+                return (20.0 * kotlin.math.log10(0.22 / rms)).toFloat().coerceIn(-9f, 6f)
+            }
+        }
+        return 0f
+    }
+
+    private fun updateReplayGainForPlayers() {
+        if (::player.isInitialized && ::playerEq.isInitialized) {
+            playerEq.trackReplayGainDb = computeReplayGainDb(player.currentMediaItem)
+        }
+        if (::spare.isInitialized && ::spareEq.isInitialized) {
+            spareEq.trackReplayGainDb = computeReplayGainDb(spare.currentMediaItem)
+        }
     }
 
     /**
@@ -885,6 +911,7 @@ class VeyraPlaybackService : MediaLibraryService() {
                     events.containsAny(
                         Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_TRACKS_CHANGED,
                     )
                 ) {
                     prefetchAround(player)
@@ -1109,13 +1136,7 @@ class VeyraPlaybackService : MediaLibraryService() {
             val currentUri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
             if (currentUri?.toString() != stableUri) return@post
             if (!::streamCache.isInitialized) return@post
-            if (stream.isQobuz) {
-                val graph = VeyraGraph.from(this)
-                graph.activeBitrate.value = stream.bitrateKbps
-                graph.activeTrackIsQobuz.value = true
-            } else {
-                publishBitrate()
-            }
+            publishBitrate()
         }
     }
 
@@ -1689,6 +1710,150 @@ class VeyraPlaybackService : MediaLibraryService() {
         return false
     }
 
+    private fun registerRouteMonitor() {
+        val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+        var latestCodec = dev.sfg.veyra.mobile.audio.BluetoothCodecInfo()
+        var closeBtProxy: () -> Unit = {}
+
+        val publishState = {
+            val route = dev.sfg.veyra.mobile.audio.AudioRouteResolver.resolveRouteKind(
+                audioManager,
+                this@VeyraPlaybackService,
+            )
+            val caps = dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.detect(
+                this@VeyraPlaybackService,
+                audioManager,
+                latestCodec,
+            )
+            if (::playerEq.isInitialized) {
+                playerEq.activeRouteKind = route
+                playerEq.activeHardwareCapabilities = caps
+            }
+            if (::spareEq.isInitialized) {
+                spareEq.activeRouteKind = route
+                spareEq.activeHardwareCapabilities = caps
+            }
+        }
+
+        val syncRoute = { queryBt: Boolean ->
+            if (queryBt) {
+                closeBtProxy()
+                val routedAddr = runCatching {
+                    dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.selectRoutedOutputDevice(audioManager)?.address
+                }.getOrNull()
+                closeBtProxy = dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.queryBluetoothCodec(
+                    this@VeyraPlaybackService,
+                    routedAddr,
+                ) { codec ->
+                    if (codec.label.isNotBlank() || latestCodec.label.isBlank()) {
+                        latestCodec = codec
+                    }
+                    publishState()
+                }
+            }
+            publishState()
+        }
+
+        val delayedSyncRunnable = Runnable { syncRoute(true) }
+
+        syncRoute(true)
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                syncRoute(true)
+                handler.removeCallbacks(delayedSyncRunnable)
+                handler.postDelayed(delayedSyncRunnable, 500L)
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                latestCodec = dev.sfg.veyra.mobile.audio.BluetoothCodecInfo()
+                syncRoute(true)
+            }
+        }
+        audioDeviceCallback = callback
+        audioManager.registerAudioDeviceCallback(callback, handler)
+
+        val btCodecReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                when (intent?.action) {
+                    dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.ACTION_A2DP_CODEC_CONFIG_CHANGED -> {
+                        val parsed = dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.parseCodecStatusIntent(intent)
+                        if (parsed != null && parsed.label.isNotBlank()) {
+                            latestCodec = parsed
+                            publishState()
+                        } else {
+                            syncRoute(true)
+                        }
+                    }
+                    dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.ACTION_A2DP_ACTIVE_DEVICE_CHANGED -> {
+                        latestCodec = dev.sfg.veyra.mobile.audio.BluetoothCodecInfo()
+                        syncRoute(true)
+                        handler.removeCallbacks(delayedSyncRunnable)
+                        handler.postDelayed(delayedSyncRunnable, 500L)
+                    }
+                }
+            }
+        }
+        val btFilter = android.content.IntentFilter().apply {
+            addAction(dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.ACTION_A2DP_CODEC_CONFIG_CHANGED)
+            addAction(dev.sfg.veyra.mobile.audio.AudioCapabilitiesDetector.ACTION_A2DP_ACTIVE_DEVICE_CHANGED)
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this@VeyraPlaybackService,
+                btCodecReceiver,
+                btFilter,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+
+        var spatialListener: android.media.Spatializer.OnSpatializerStateChangedListener? = null
+        val spatialExecutor = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            java.util.concurrent.Executors.newSingleThreadExecutor().also { exec ->
+                val listener = object : android.media.Spatializer.OnSpatializerStateChangedListener {
+                    override fun onSpatializerEnabledChanged(spat: android.media.Spatializer, enabled: Boolean) {
+                        handler.post { syncRoute(false) }
+                    }
+
+                    override fun onSpatializerAvailableChanged(spat: android.media.Spatializer, available: Boolean) {
+                        handler.post { syncRoute(false) }
+                    }
+                }
+                spatialListener = listener
+                runCatching { audioManager.spatializer.addOnSpatializerStateChangedListener(exec, listener) }
+            }
+        } else null
+
+        val syncVolume = {
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+            val frac = curVol.toFloat() / maxVol.toFloat()
+            if (::playerEq.isInitialized) playerEq.systemVolumeFraction = frac
+            if (::spareEq.isInitialized) spareEq.systemVolumeFraction = frac
+        }
+        syncVolume()
+        val volumeObserver = object : android.database.ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) = syncVolume()
+        }
+        runCatching {
+            contentResolver.registerContentObserver(
+                android.provider.Settings.System.CONTENT_URI,
+                true,
+                volumeObserver,
+            )
+        }
+
+        capabilitiesCleanup = {
+            handler.removeCallbacks(delayedSyncRunnable)
+            runCatching { unregisterReceiver(btCodecReceiver) }
+            closeBtProxy()
+            runCatching { contentResolver.unregisterContentObserver(volumeObserver) }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && spatialListener != null) {
+                runCatching { audioManager.spatializer.removeOnSpatializerStateChangedListener(spatialListener) }
+            }
+            spatialExecutor?.shutdownNow()
+        }
+    }
+
     companion object {
         private const val TAG = "OrchardPlayback"
         /**
@@ -1724,6 +1889,13 @@ class VeyraPlaybackService : MediaLibraryService() {
             AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .setUsage(C.USAGE_MEDIA)
+                .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
+                .build()
+        private val AUDIO_ATTRIBUTES_NO_SYSTEM_SPATIAL =
+            AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .setUsage(C.USAGE_MEDIA)
+                .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
                 .build()
     }
 }

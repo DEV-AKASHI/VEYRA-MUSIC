@@ -64,6 +64,13 @@ export default {
       props.app.setManualEqEnabled?.(next);
     }
 
+    function toggleDspFlag(key) {
+      const cfg = props.app.audioEngineConfig?.value;
+      if (!cfg) return;
+      cfg.enabled = true;
+      cfg[key] = !cfg[key];
+    }
+
     function selectPreset(presetVal) {
       if (!isEqActive.value && props.app.audioEngineConfig?.value) {
         props.app.audioEngineConfig.value.enabled = true;
@@ -86,6 +93,7 @@ export default {
       preampValue,
       setCrossfade,
       toggleEq,
+      toggleDspFlag,
       selectPreset,
       openFullSettings
     };
@@ -163,6 +171,37 @@ export default {
         >
           {{ preset.label || preset.value }}
         </button>
+      </div>
+    </div>
+
+    <!-- Veyra Pro Quick DSP -->
+    <div class="quick-audio-deck__section">
+      <span class="quick-audio-deck__label">Veyra Pro DSP</span>
+      <div class="quick-audio-deck__chips">
+        <button
+          type="button"
+          class="quick-audio-deck__chip"
+          :class="{ 'is-active': config.enabled && config.replayGainEnabled }"
+          @click="toggleDspFlag('replayGainEnabled')"
+        >ReplayGain</button>
+        <button
+          type="button"
+          class="quick-audio-deck__chip"
+          :class="{ 'is-active': config.enabled && config.nightModeEnabled }"
+          @click="toggleDspFlag('nightModeEnabled')"
+        >Nocturno</button>
+        <button
+          type="button"
+          class="quick-audio-deck__chip"
+          :class="{ 'is-active': config.enabled && config.crossfeedEnabled }"
+          @click="toggleDspFlag('crossfeedEnabled')"
+        >Crossfeed</button>
+        <button
+          type="button"
+          class="quick-audio-deck__chip"
+          :class="{ 'is-active': config.enabled && config.monoFold }"
+          @click="toggleDspFlag('monoFold')"
+        >Mono</button>
       </div>
     </div>
 

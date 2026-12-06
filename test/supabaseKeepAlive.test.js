@@ -45,7 +45,7 @@ test('supabase client configuration and fallback values', () => {
   assert.equal(supabaseClient.isConfigured(), false);
 });
 
-test('supabase keepAlive skips when last ping is within 4 days', async (t) => {
+test('supabase keepAlive skips when last ping is within 24 hours', async (t) => {
   const originalFetch = globalThis.fetch;
   let fetchCalled = false;
   globalThis.fetch = async () => {
@@ -57,20 +57,24 @@ test('supabase keepAlive skips when last ping is within 4 days', async (t) => {
     mockLocalStorage.clear();
   });
 
-  // Set last ping to 1 day ago
-  const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  mockLocalStorage.setItem('veyra_supabase_last_ping', String(oneDayAgo));
+  // Set last ping to 12 hours ago
+  const twelveHoursAgo = Date.now() - 12 * 60 * 60 * 1000;
+  mockLocalStorage.setItem('veyra_supabase_last_ping', String(twelveHoursAgo));
 
   const result = await supabaseClient.keepAlive(false);
   assert.equal(result, false);
   assert.equal(fetchCalled, false);
 });
 
-test('supabase keepAlive sends request when last ping is older than 4 days', async (t) => {
+test('supabase keepAlive sends heartbeat RPC and falls back cleanly to track_analysis', async (t) => {
   const originalFetch = globalThis.fetch;
-  let requestedUrl = null;
+  const requestedUrls = [];
   globalThis.fetch = async (url) => {
-    requestedUrl = String(url);
+    const strUrl = String(url);
+    requestedUrls.push(strUrl);
+    if (strUrl.includes('/rest/v1/rpc/keep_alive')) {
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
     return { ok: true, json: async () => [] };
   };
   t.after(() => {
@@ -78,16 +82,17 @@ test('supabase keepAlive sends request when last ping is older than 4 days', asy
     mockLocalStorage.clear();
   });
 
-  // Set last ping to 5 days ago
-  const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000;
-  mockLocalStorage.setItem('veyra_supabase_last_ping', String(fiveDaysAgo));
+  // Set last ping to 25 hours ago
+  const twentyFiveHoursAgo = Date.now() - 25 * 60 * 60 * 1000;
+  mockLocalStorage.setItem('veyra_supabase_last_ping', String(twentyFiveHoursAgo));
 
   const result = await supabaseClient.keepAlive(false);
   assert.equal(result, true);
-  assert.ok(requestedUrl.includes('/rest/v1/track_analysis?select=video_id&limit=1'));
+  assert.ok(requestedUrls[0].includes('/rest/v1/rpc/keep_alive'));
+  assert.ok(requestedUrls[1].includes('/rest/v1/track_analysis?select=video_id&limit=1'));
 
   const updatedPing = Number(mockLocalStorage.getItem('veyra_supabase_last_ping'));
-  assert.ok(updatedPing > fiveDaysAgo);
+  assert.ok(updatedPing > twentyFiveHoursAgo);
 });
 
 test('supabase keepAlive force sends ping immediately', async (t) => {

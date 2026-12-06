@@ -27,7 +27,6 @@ import DataSavingSection from './DataSavingSection.vue';
 import BackupRestoreSection from './BackupRestoreSection.vue';
 import DiagnosticsSection from './DiagnosticsSection.vue';
 import LastfmSection from './LastfmSection.vue';
-import QobuzSection from './QobuzSection.vue';
 import SpotifySection from './SpotifySection.vue';
 import SongCacheSection from './SongCacheSection.vue';
 import ArtistPacksSection from './ArtistPacksSection.vue';
@@ -38,7 +37,7 @@ import { useI18n } from '../../app/i18n/index.js';
 
 export default {
   name: 'SettingsView',
-  components: { AudioEngineSection, DataSavingSection, BackupRestoreSection, DiagnosticsSection, LastfmSection, QobuzSection, SpotifySection, SongCacheSection, ArtistPacksSection, VeyraAccountSection, NavigationLayoutSection },
+  components: { AudioEngineSection, DataSavingSection, BackupRestoreSection, DiagnosticsSection, LastfmSection, SpotifySection, SongCacheSection, ArtistPacksSection, VeyraAccountSection, NavigationLayoutSection },
   props: { app: { type: Object, required: true } },
   setup(props) {
     const { locale, setLocale, availableLocales, t } = useI18n();
@@ -498,7 +497,32 @@ export default {
 
         <LastfmSection :app="app" />
         <SpotifySection :app="app" />
-        <QobuzSection />
+        <div class="settings-row">
+          <div class="settings-row__copy">
+            <label for="settings-fanart-key">{{ $t('ui.integrations.metadataArtworkTitle') }}</label>
+            <p>{{ $t('ui.integrations.metadataArtworkHelp') }}</p>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 240px;">
+            <input
+              id="settings-fanart-key"
+              v-model.trim="fanartApiKey"
+              type="password"
+              autocomplete="off"
+              class="settings-input"
+              style="flex: 1; min-width: 170px;"
+              :placeholder="$t('ui.integrations.fanartPlaceholder')"
+              :aria-label="$t('ui.integrations.metadataArtworkTitle')"
+            />
+            <button
+              v-if="fanartApiKey"
+              type="button"
+              class="settings-link-button"
+              @click="fanartApiKey = ''"
+            >
+              {{ $t('ui.integrations.clear') }}
+            </button>
+          </div>
+        </div>
         <VeyraAccountSection :app="app" />
 
         <div class="settings-row">

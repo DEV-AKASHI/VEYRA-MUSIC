@@ -99,6 +99,56 @@ export default {
 
 <template>
   <div ref="homeViewRoot" class="home-view">
+    <section
+      v-if="recapBannerVisible && recapSeason"
+      class="veyra-recap-banner"
+      :style="{
+        '--recap-accent': recapEdition.accentPrimary,
+        '--recap-secondary': recapEdition.accentSecondary,
+        '--recap-tertiary': recapEdition.accentTertiary
+      }"
+    >
+      <img
+        v-if="recapSummary.topSongs?.[0]?.artworkUrl"
+        :src="recapSummary.topSongs[0].artworkUrl"
+        alt=""
+        class="veyra-recap-banner__backdrop"
+      />
+      <div class="veyra-recap-banner__content">
+        <div class="veyra-recap-banner__meta">
+          <span class="veyra-recap-banner__pill">
+            <q-icon name="auto_awesome" size="14px" />
+            <span>VEYRA RECAP · {{ recapEdition.year }}</span>
+          </span>
+          <h2>Tu Veyra Recap {{ recapEdition.year }} ha llegado</h2>
+          <p>
+            {{ recapSummary.totalMinutes }} min escuchando música
+            <template v-if="recapSummary.topArtists?.[0]?.name">
+              · Artista #1: {{ recapSummary.topArtists[0].name }}
+            </template>
+          </p>
+        </div>
+        <div class="veyra-recap-banner__actions">
+          <button
+            type="button"
+            class="veyra-recap__cta"
+            @click="openVeyraRecap({ startStories: true })"
+          >
+            <q-icon name="play_arrow" />
+            <span>Ver Recap</span>
+          </button>
+          <button
+            type="button"
+            class="veyra-recap-banner__dismiss"
+            aria-label="Cerrar aviso del Recap"
+            @click="dismissRecapBanner"
+          >
+            <q-icon name="close" />
+          </button>
+        </div>
+      </div>
+    </section>
+
     <div v-if="(homeLoading || socketState !== 'connected') && !hasHomeContent" class="empty-state">{{ $t('ui.home.loading') }}</div>
 
     <template v-else-if="hasHomeContent && homeDisplaySections.length">

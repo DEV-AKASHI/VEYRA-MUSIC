@@ -69,3 +69,90 @@ CREATE POLICY "Allow authenticated users to update track_analysis"
     TO authenticated
     USING (true)
     WITH CHECK (true);
+
+-- ====================================================================
+-- 6. Service Keep-Alive Heartbeat (prevents Supabase free-tier pause)
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS public.service_heartbeat (
+    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    last_ping_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW())
+);
+
+INSERT INTO public.service_heartbeat (id, last_ping_at)
+VALUES (1, TIMEZONE('utc'::text, NOW()))
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.service_heartbeat ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.keep_alive()
+RETURNS TIMESTAMPTZ
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    ping_time TIMESTAMPTZ := TIMEZONE('utc'::text, NOW());
+BEGIN
+    INSERT INTO public.service_heartbeat (id, last_ping_at)
+    VALUES (1, ping_time)
+    ON CONFLICT (id) DO UPDATE SET last_ping_at = EXCLUDED.last_ping_at;
+    RETURN ping_time;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.keep_alive() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.keep_alive() TO anon, authenticated;
+
+-- ====================================================================
+-- 7. Personal Veyra Recap Listening Events (Private per-user sync)
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS public.listening_events (
+    id TEXT NOT NULL,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    video_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL DEFAULT '',
+    album TEXT NOT NULL DEFAULT '',
+    artwork_url TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    listened_ms INTEGER NOT NULL DEFAULT 0,
+    bpm DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    musical_key TEXT NOT NULL DEFAULT '',
+    genre TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'veyra',
+    played_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW()),
+    PRIMARY KEY (user_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_listening_events_user_played_at
+    ON public.listening_events(user_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_listening_events_user_video
+    ON public.listening_events(user_id, video_id);
+
+ALTER TABLE public.listening_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users read own listening_events" ON public.listening_events;
+CREATE POLICY "Users read own listening_events"
+    ON public.listening_events FOR SELECT
+    TO authenticated
+    USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users insert own listening_events" ON public.listening_events;
+CREATE POLICY "Users insert own listening_events"
+    ON public.listening_events FOR INSERT
+    TO authenticated
+    WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users update own listening_events" ON public.listening_events;
+CREATE POLICY "Users update own listening_events"
+    ON public.listening_events FOR UPDATE
+    TO authenticated
+    USING (auth.uid() = user_id)
+    WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users delete own listening_events" ON public.listening_events;
+CREATE POLICY "Users delete own listening_events"
+    ON public.listening_events FOR DELETE
+    TO authenticated
+    USING (auth.uid() = user_id);

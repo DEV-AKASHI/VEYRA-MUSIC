@@ -69,9 +69,6 @@ data class Track(
     /** Official/user-uploaded video paired with this album-audio queue item, when known. */
     val musicVideoId: String = "",
 ) {
-    val isQobuz: Boolean
-        get() = playbackSource.equals("qobuz", ignoreCase = true)
-
     /** True for album audio, which is the version a listener expects from an album or search. */
     val isAudioOnly: Boolean
         get() = musicVideoType == MUSIC_VIDEO_TYPE_ATV

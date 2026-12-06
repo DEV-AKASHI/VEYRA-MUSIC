@@ -629,7 +629,7 @@ export function installComputedState(ctx) {
     if (ctx.activeView.value === 'pins') return t('ui.pages.pins');
     if (ctx.activeView.value === 'queue') return t('ui.pages.queue');
     if (ctx.activeView.value === 'history') return t('ui.pages.history');
-    if (ctx.activeView.value === 'replay') return t('ui.pages.replay');
+    if (ctx.activeView.value === 'recap') return t('ui.pages.recap');
     if (ctx.activeView.value === 'releaseRadar') return t('ui.pages.releaseRadar');
     if (ctx.activeView.value === 'podcasts') return t('ui.pages.podcasts');
     if (ctx.activeView.value === 'search') return t('ui.pages.search');
@@ -655,7 +655,7 @@ export function installComputedState(ctx) {
     if (ctx.activeView.value === 'queue') return t('ui.pages.upcomingQueue');
     if (ctx.activeView.value === 'history') return t('ui.pages.playedOnDevice');
     if (ctx.activeView.value === 'pins') return t('ui.pages.pinnedDescription');
-    if (ctx.activeView.value === 'replay') return t('ui.pages.replayDescription');
+    if (ctx.activeView.value === 'recap') return t('ui.pages.recapDescription');
     if (ctx.activeView.value === 'releaseRadar') return t('ui.pages.radarDescription');
     if (ctx.activeView.value === 'podcasts') return t('ui.pages.podcastsDescription');
     if (ctx.activeView.value === 'search') return t('ui.pages.searchDescription');

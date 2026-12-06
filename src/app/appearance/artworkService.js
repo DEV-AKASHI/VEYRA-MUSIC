@@ -27,6 +27,7 @@ import {
   artworkSearchUrl,
   normalizeArtworkProviderResponse
 } from './artworkProviders.js';
+import { lookupFanartAlbumCover, lookupReleaseGroupCover } from '../browse/musicBrainzMedia.js';
 
 // Providers that only ever answer with motion artwork; with animated covers off
 // they are pure wasted round trips.
@@ -346,9 +347,37 @@ export function installArtworkService(ctx) {
     return null;
   };
 
+  ctx.fetchMusicBrainzCoverFallback = async function fetchMusicBrainzCoverFallback(target, fallbackArtist = '') {
+    const artist = ctx.artworkArtist(target, fallbackArtist);
+    const album = String(target?.album || '').trim();
+    const title = String(target?.title || '').trim();
+    if (!artist || (!album && !title)) return null;
+
+    const caa = await lookupReleaseGroupCover({ artist, album, title });
+    if (!caa) return null;
+
+    let staticUrl = caa.staticUrl || '';
+    const fanartKey = String(ctx.fanartApiKey?.value || import.meta.env?.VITE_FANART_API_KEY || '').trim();
+    if (!staticUrl && fanartKey && caa.mbid) {
+      staticUrl = await lookupFanartAlbumCover(caa.mbid, fanartKey);
+    }
+    if (!staticUrl) return null;
+
+    return {
+      name: album || title,
+      artist,
+      albumId: '',
+      static: staticUrl,
+      animated: '',
+      videoUrl: '',
+      releaseDate: caa.releaseDate || '',
+      year: caa.year || ''
+    };
+  };
+
   ctx.fetchMatchingEnhancedArtwork = async function fetchMatchingEnhancedArtwork(target, fallbackArtist = '') {
     const artist = ctx.artworkArtist(target, fallbackArtist);
-    return ctx.fetchArtworkFromProviders(
+    const primary = await ctx.fetchArtworkFromProviders(
       (provider) => artworkSearchUrl(provider, target, artist),
       async (provider, data) => ctx.normalizeMatchingEnhancedArtwork(
         normalizeArtworkProviderResponse(provider, data, target, artist),
@@ -357,6 +386,9 @@ export function installArtworkService(ctx) {
       ),
       target
     );
+    if (primary) return primary;
+    if (!target?.album) return null;
+    return ctx.fetchMusicBrainzCoverFallback(target, fallbackArtist);
   };
 
   ctx.fetchAlbumIdEnhancedArtwork = async function fetchAlbumIdEnhancedArtwork(albumId) {
@@ -527,13 +559,23 @@ export function installArtworkService(ctx) {
         }
       }
 
-      artwork = artwork || albumStaticArtwork;
+      artwork = artwork || albumStaticArtwork || await ctx.fetchMusicBrainzCoverFallback(
+        ctx.albumArtworkLookupTarget(detail),
+        detail?.artist || detail?.subtitle || ''
+      );
       ctx.artworkCache.set(key, artwork);
 
       const currentKey = ctx.albumDetailArtworkLookupKey(ctx.browseDetail.value);
 
       if (requestId === ctx.detailArtworkLookupRequest && currentKey === key) {
         ctx.detailEnhancedArtwork.value = artwork;
+        if (artwork?.year && !ctx.browseDetail.value.year) {
+          ctx.browseDetail.value.year = artwork.year;
+        }
+        if (artwork?.releaseDate && !ctx.browseDetail.value.releaseDateText) {
+          ctx.browseDetail.value.releaseDate = artwork.releaseDate;
+          ctx.browseDetail.value.releaseDateText = ctx.formatAlbumReleaseDate(artwork.releaseDate) || artwork.year;
+        }
         void ctx.loadAlbumReleaseDate(detail, artwork);
       }
     } catch {

@@ -155,6 +155,7 @@ export function installMediaHandlers(ctx) {
     ctx.seekPosition.value = ctx.currentTime.value;
     ctx.reportYouTubeHistoryProgress?.();
     ctx.reportLastfmProgress?.();
+    ctx.reportVeyraRecapProgress?.();
     ctx.syncVideoCompanionAudio(ctx.currentTime.value);
     if (!ctx.activeTrackIsVideo.value) void ctx.maybeStartAutoCrossfade();
   };
@@ -180,6 +181,7 @@ export function installMediaHandlers(ctx) {
     ctx.isPlaying.value = true;
     ctx.startYouTubeHistory?.(ctx.activeTrack.value?.youtubeVideoId || ctx.activeTrack.value?.id);
     ctx.startLastfmTrack?.();
+    ctx.startVeyraRecapTrack?.();
     if (ctx.activeTrack.value?.providerPlaybackId) {
       ctx.socket.value?.emit('playback:provider-start', {
         provider: ctx.activeTrack.value.playbackSource,
@@ -229,6 +231,7 @@ export function installMediaHandlers(ctx) {
     ctx.clearPlaybackStallRecovery();
     ctx.finishYouTubeHistory?.();
     ctx.reportLastfmProgress?.();
+    ctx.reportVeyraRecapProgress?.();
     if (ctx.activeTrack.value?.providerPlaybackId) {
       ctx.socket.value?.emit('playback:provider-end', {
         provider: ctx.activeTrack.value.playbackSource,

@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sfg.veyra.connect.R
+import dev.sfg.veyra.mobile.model.AudioOutputProfile
 import dev.sfg.veyra.mobile.model.EQ_PRESETS
 import dev.sfg.veyra.mobile.model.OrchardSettings
 import dev.sfg.veyra.mobile.ui.theme.CanopyColors
@@ -86,6 +87,10 @@ fun QuickAudioDeckSheet(
     val eqConfig = settings.equalizerConfig
     val isSmartActive = settings.crossfadeEnabled && settings.smartCrossfade
     val isEqActive = eqConfig.enabled
+    val hardwareCaps = dev.sfg.veyra.mobile.audio.rememberAudioHardwareCapabilities().value
+    val matchedAutoEq = androidx.compose.runtime.remember(hardwareCaps.outputName) {
+        dev.sfg.veyra.mobile.audio.AutoEqCatalog.matchDevice(hardwareCaps.outputName)
+    }
 
     val isCyberpunk = LocalCyberpunkTheme.current
     ModalBottomSheet(
@@ -133,7 +138,64 @@ fun QuickAudioDeckSheet(
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+
+            // Resumen en vivo del hardware y tecnología de audio detectada.
+            val hwTech = hardwareCaps.primaryTechLabel().ifBlank {
+                if (hardwareCaps.outputType == dev.sfg.veyra.mobile.audio.AudioOutputType.PHONE_SPEAKER) {
+                    "Altavoz interno"
+                } else {
+                    "Audio estándar"
+                }
+            }
+            val hwShape = if (isCyberpunk) dev.sfg.veyra.mobile.ui.theme.VeyraCyber.shape else RoundedCornerShape(14.dp)
+            val hwAccent = if (isCyberpunk) dev.sfg.veyra.mobile.ui.theme.VeyraCyber.cyan else Color(0xFF38BDF8)
+            androidx.compose.material3.Surface(
+                onClick = {
+                    if (onOpenSignalPath != null) {
+                        onDismiss()
+                        onOpenSignalPath()
+                    }
+                },
+                shape = hwShape,
+                color = if (isCyberpunk) dev.sfg.veyra.mobile.ui.theme.VeyraCyber.surfaceAlt else Color.White.copy(alpha = 0.06f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, hwAccent.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = buildString {
+                                append(hardwareCaps.outputName.ifBlank { "Salida de audio" })
+                                if (matchedAutoEq != null) append(" • AutoEQ")
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = CanopyColors.Text,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = hwTech,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CanopyColors.Muted,
+                            maxLines = 1,
+                        )
+                    }
+                    if (onOpenSignalPath != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Ver ruta",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = hwAccent,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
 
             // Modo Crossfade.
             Text(
@@ -272,7 +334,55 @@ fun QuickAudioDeckSheet(
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
+
+            // Perfil acústico (Auto / Audífonos / Bocinas / Puro) + Espacial 3D rápido
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.dsp_profile_title),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = CanopyColors.Muted,
+                )
+                Box(
+                    modifier = Modifier.clickable {
+                        onSettings(settings.copy(equalizerConfig = eqConfig.copy(spatialEnabled = !eqConfig.spatialEnabled)))
+                    }
+                ) {
+                    StatusPillBadge(
+                        label = stringResource(R.string.dsp_spatial_3d),
+                        status = if (eqConfig.spatialEnabled) StatusPillTone.SYNC else StatusPillTone.MUTED,
+                        pulse = eqConfig.spatialEnabled,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val profiles = listOf(
+                    AudioOutputProfile.AUTO to stringResource(R.string.dsp_profile_auto),
+                    AudioOutputProfile.HEADPHONES to stringResource(R.string.dsp_profile_headphones),
+                    AudioOutputProfile.SPEAKERS to stringResource(R.string.dsp_profile_speakers),
+                    AudioOutputProfile.PURE to stringResource(R.string.dsp_profile_pure),
+                )
+                profiles.forEach { (profile, label) ->
+                    QuickDeckChip(
+                        text = label,
+                        selected = eqConfig.outputProfile == profile,
+                        onClick = {
+                            onSettings(settings.copy(equalizerConfig = eqConfig.copy(outputProfile = profile)))
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
 
             // Botón hacia el estudio completo de ecualización.
             Box(

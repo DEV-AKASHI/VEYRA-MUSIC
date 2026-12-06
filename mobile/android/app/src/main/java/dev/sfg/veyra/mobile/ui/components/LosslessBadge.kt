@@ -59,23 +59,19 @@ val LosslessGold = Color(0xFFDFB15B)
 
 /**
  * Bitrate readout badge under the player scrubber.
- *
- * For standard streams, renders "$bitrate kbps".
- * For Qobuz streams, renders "Lossless" in gold; clicking it smoothly animates
- * between the word "Lossless" and the numeric bitrate readout.
  */
 @Composable
 fun LosslessBadge(
     showBitrate: Boolean,
     bitrateKbps: Int,
-    isQobuz: Boolean,
+    isLossless: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (!showBitrate || bitrateKbps <= 0) return
 
     val shape = RoundedCornerShape(6.dp)
 
-    if (!isQobuz) {
+    if (!isLossless) {
         Box(
             modifier = modifier
                 .clip(shape)

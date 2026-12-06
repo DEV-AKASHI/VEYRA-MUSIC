@@ -317,10 +317,43 @@ export function createMainFeeds({
     normalizeFeedResult
   });
 
+  async function fetchMusicHistory(yt) {
+    let data = null;
+    if (hasBrowserLoginCookie()) {
+      data = await fetchRawBrowserMusicBrowse({ browseId: 'FEmusic_history' }).catch(() => null);
+    }
+    if (!data && yt?.actions?.execute) {
+      const response = await yt.actions.execute('/browse', {
+        browseId: 'FEmusic_history',
+        client: 'YTMUSIC'
+      });
+      data = response?.data || null;
+    }
+    if (!data) {
+      return { title: 'YouTube Music History', sections: [] };
+    }
+
+    const feed = normalizeRawMusicFeed(data, 0);
+    let continuation = browseContinuationTokenFromData(data);
+    let page = 1;
+    while (continuation && page < 4 && hasBrowserLoginCookie()) {
+      const nextData = await fetchRawBrowserMusicBrowse({ continuation }).catch(() => null);
+      if (!nextData) break;
+      const nextFeed = normalizeRawMusicFeed(nextData, page);
+      feed.sections.push(...nextFeed.sections);
+      const nextContinuation = browseContinuationTokenFromData(nextData);
+      if (nextContinuation === continuation) break;
+      continuation = nextContinuation;
+      page += 1;
+    }
+    return feed;
+  }
+
   return {
     catalogAudioItems,
     fetchBrowserMusicHome,
     fetchFeed,
+    fetchMusicHistory,
     fetchMusicHomeFeed,
     fetchMusicLibraryCategory,
     fetchMusicLibraryFeed,

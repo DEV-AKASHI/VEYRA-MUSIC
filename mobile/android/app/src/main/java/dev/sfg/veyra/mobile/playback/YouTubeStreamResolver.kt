@@ -58,10 +58,8 @@ data class ResolvedStream(
     val clientKey: String = "",
     /** NewPipe URLs can safely be fetched as independent bounded ranges. */
     val supportsParallelRanges: Boolean = false,
-    val isQobuz: Boolean = false,
-    val bitDepth: Int? = null,
-    val sampleRate: Int? = null,
-    val hires: Boolean = false,
+    /** YouTube audioConfig.loudnessDb relative to -14 LUFS, when reported by InnerTube. */
+    val loudnessDb: Float? = null,
 ) {
     val requestHeaders: Map<String, String>
         get() = buildMap {
@@ -606,6 +604,25 @@ class YouTubeStreamResolver(
             ?: streams["$videoId:${quality.name}"]?.bitrateKbps?.takeIf { it > 0 }
             ?: streams["$videoId:${AudioQuality.HIGH.name}"]?.bitrateKbps?.takeIf { it > 0 }
             ?: 0
+    }
+
+    /** Returns the resolved container/codec mime string for [videoId] without hitting the network. */
+    fun knownMimeType(videoId: String): String {
+        if (videoId.isBlank()) return ""
+        val quality = qualityProvider()
+        return streams["$videoId:AUTHENTICATED_DIRECT"]?.mimeType?.takeIf { it.isNotBlank() }
+            ?: streams["$videoId:${quality.name}"]?.mimeType?.takeIf { it.isNotBlank() }
+            ?: streams["$videoId:${AudioQuality.HIGH.name}"]?.mimeType?.takeIf { it.isNotBlank() }
+            ?: ""
+    }
+
+    /** Returns YouTube's reported loudnessDb (relative to -14 LUFS) if cached for [videoId]. */
+    fun knownLoudnessDb(videoId: String): Float? {
+        if (videoId.isBlank()) return null
+        val quality = qualityProvider()
+        return streams["$videoId:AUTHENTICATED_DIRECT"]?.loudnessDb
+            ?: streams["$videoId:${quality.name}"]?.loudnessDb
+            ?: streams["$videoId:${AudioQuality.HIGH.name}"]?.loudnessDb
     }
 
     fun invalidate(videoId: String) {
@@ -1178,6 +1195,11 @@ class YouTubeStreamResolver(
         val bitrateKbps = (chosen.optInt("bitrate") / 1000).coerceAtLeast(0)
         val identity = YouTubeStreamRequestIdentity.fromUrl(url, userAgent)
         val protectedUrl = withPoToken(videoId, url)
+        val rawLoudness = payload.optJSONObject("playerConfig")
+            ?.optJSONObject("audioConfig")
+            ?.optDouble("loudnessDb", Double.NaN)
+            ?.takeIf { !it.isNaN() }
+            ?: chosen.optDouble("loudnessDb", Double.NaN).takeIf { !it.isNaN() }
         Log.d(TAG, "Resolved ${chosen.optString("mimeType").substringBefore(';')} audio @ ${bitrateKbps}kbps")
         return ResolvedStream(
             url = protectedUrl,
@@ -1189,6 +1211,7 @@ class YouTubeStreamResolver(
             origin = identity.origin,
             referer = identity.referer,
             clientKey = identity.clientKey,
+            loudnessDb = rawLoudness?.toFloat(),
         )
     }
 
@@ -1449,4 +1472,26 @@ class YouTubeStreamResolver(
         private const val HLS_MIME_TYPE = "application/x-mpegURL"
         private const val TAG = "YouTubeStreamResolver"
     }
+}
+
+/** Formats decoded stream MIME/codec string and sample rate into a readable signal label. */
+fun formatSourceCodecLabel(mimeType: String, sampleRateHz: Int = 0): String {
+    val norm = mimeType.lowercase()
+    val codec = when {
+        norm.contains("opus") || norm.contains("audio/webm") -> "Opus"
+        norm.contains("mp4a.40.29") -> "HE-AAC v2"
+        norm.contains("mp4a.40.5") -> "HE-AAC"
+        norm.contains("mp4a.40.2") || norm.contains("mp4a-latm") || norm.contains("audio/mp4") -> "AAC-LC"
+        norm.contains("flac") -> "FLAC Lossless"
+        norm.contains("vorbis") -> "Vorbis"
+        norm.contains("mpeg") || norm.contains("mp3") -> "MP3"
+        norm.contains("ec-3") || norm.contains("eac3") -> "E-AC3"
+        else -> ""
+    }
+    if (codec.isBlank()) return ""
+    val ratePart = if (sampleRateHz > 0) {
+        val khz = if (sampleRateHz % 1000 == 0) "${sampleRateHz / 1000} kHz" else "${sampleRateHz / 1000.0} kHz"
+        " • $khz"
+    } else ""
+    return "$codec$ratePart"
 }

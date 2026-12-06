@@ -122,6 +122,7 @@ export function installLifecycle(ctx) {
     ctx.queueSystemMediaSync();
     ctx.queueDiscordPresenceSync();
     if (ctx.isPlaying.value) ctx.startLastfmTrack();
+    if (ctx.isPlaying.value) ctx.startVeyraRecapTrack?.();
 
     if (!ctx.activeTrack.value) {
       ctx.clearMediaSessionPositionState();
@@ -176,6 +177,7 @@ export function installLifecycle(ctx) {
     if (ctx.isPlaying.value) ctx.startCrossfadeClock();
     else ctx.stopCrossfadeClock();
     if (ctx.isPlaying.value) ctx.startLastfmTrack();
+    if (ctx.isPlaying.value) ctx.startVeyraRecapTrack?.();
   }, { immediate: true });
 
   watch([
@@ -243,6 +245,7 @@ export function installLifecycle(ctx) {
       customAccentColor: ctx.customAccentColor.value,
       youtubeHistoryEnabled: ctx.youtubeHistoryEnabled.value,
       discordRpcEnabled: ctx.discordRpcEnabled.value,
+      fanartApiKey: ctx.fanartApiKey.value,
       graphicsMode: ctx.graphicsMode.value,
       immersiveBackgroundsEnabled: ctx.immersiveBackgroundsEnabled.value,
       immersiveBackgroundIntensity: ctx.immersiveBackgroundIntensity.value,

@@ -6,6 +6,17 @@ def veyraReleaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def veyraReleaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 def veyraReleaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 def veyraReleaseSigningReady = [veyraReleaseKeystore, veyraReleaseStorePassword, veyraReleaseKeyAlias, veyraReleaseKeyPassword].every { it }
+def veyraFanartApiKey = {
+    def envKey = System.getenv('FANART_API_KEY')
+    if (envKey) return envKey.trim()
+    def localProps = file('../local.properties')
+    if (localProps.exists()) {
+        def loaded = new Properties()
+        localProps.withInputStream { loaded.load(it) }
+        return (loaded.getProperty('fanart.api.key') ?: '').trim()
+    }
+    return ''
+}().replace('\\', '\\\\').replace('"', '\\"')
 
 // The Rust Earmark analyzer and transition engine, shared verbatim with desktop. Cross-compiled
 // from source so DSP changes cannot reach one platform and not the other.
@@ -68,6 +79,7 @@ android {
         versionCode = 5
         versionName = '1.0.4'
         buildConfigField 'String', 'CODENAME', '"AKASHI DEV"'
+        buildConfigField 'String', 'FANART_API_KEY', "\"${veyraFanartApiKey}\""
         // Only the build that is actually published may offer updates. Every other
         // build has its own applicationId, so the published APK is neither an
         // upgrade nor installable over it.

@@ -57,6 +57,21 @@ class PlaylistActions(private val client: InnerTubeClient) {
             .also { check(it.isNotBlank()) { "YouTube did not create the playlist." } }
     }
 
+    fun createWithTracks(title: String, videoIds: List<String>): String {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "Enter a playlist name." }
+        val cleanIds = videoIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val payload = JSONObject().put("title", cleanTitle)
+        if (cleanIds.isNotEmpty()) {
+            payload.put("videoIds", JSONArray(cleanIds))
+        } else {
+            payload.put("privacyStatus", "PRIVATE")
+        }
+        val result = client.post("playlist/create", payload)
+        return result.optString("playlistId").ifBlank { result.optString("playlist_id") }
+            .also { check(it.isNotBlank()) { "YouTube did not create the playlist." } }
+    }
+
     fun add(playlistId: String, videoId: String) {
         if (isLikedMusicPlaylist(playlistId)) {
             setLiked(videoId, true)

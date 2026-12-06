@@ -35,8 +35,8 @@ object Routes {
     const val LOGIN = "login"
     const val ACCOUNT_SWITCH = "account-switch"
     const val SPOTIFY_LOGIN = "spotify-login"
-    const val QOBUZ_LOGIN = "qobuz-login"
     const val DOWNLOADS = "downloads"
+    const val RECAP = "recap"
     const val DETAIL = "detail/{id}"
 
     val topLevelRoutes = setOf(HOME, SEARCH, LIBRARY, DEVICES, SETTINGS)

@@ -130,6 +130,7 @@ fun LibraryScreen(
     onShare: ((Track) -> Unit)? = null,
     isSignedIn: Boolean = true,
     onCreatePlaylist: ((String, (String) -> Unit) -> Unit)? = null,
+    onOpenRecap: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isCyberpunk = LocalCyberpunkTheme.current
@@ -184,6 +185,21 @@ fun LibraryScreen(
                                 dot = false,
                                 size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
                             )
+                            if (onOpenRecap != null) {
+                                Surface(
+                                    onClick = onOpenRecap,
+                                    shape = if (isCyberpunk) VeyraCyber.shape else CircleShape,
+                                    color = if (isCyberpunk) VeyraCyber.acidYellow else accent.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, if (isCyberpunk) VeyraCyber.ink else accent.copy(alpha = 0.65f)),
+                                ) {
+                                    Text(
+                                        text = "RECAP",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isCyberpunk) VeyraCyber.ink else Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                     OrchardFilterChips(

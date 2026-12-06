@@ -158,6 +158,11 @@ fun FoldableHomeScreen(
     onFetchSectionItems: (suspend (String, String) -> List<CatalogItem>)? = null,
     onPlayItem: ((CatalogItem) -> Unit)? = null,
     onPlayCollection: ((String, String) -> Unit)? = null,
+    onOpenRecap: () -> Unit = {},
+    recapSeason: dev.sfg.veyra.mobile.recap.RecapSeasonState? = null,
+    recapBannerVisible: Boolean = false,
+    onOpenRecapStories: () -> Unit = {},
+    onDismissRecapBanner: () -> Unit = {},
 ) {
     var activeSectionSheet by remember { mutableStateOf<FoldableSheetState?>(null) }
     var selectedCategory by remember { mutableStateOf("All") }
@@ -260,6 +265,18 @@ fun FoldableHomeScreen(
                     },
                     onSearch = onSearch,
                     onProfile = onOpenProfile,
+                )
+            }
+        }
+
+        // Offline Mode Banner
+        if (recapBannerVisible && recapSeason != null) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                dev.sfg.veyra.mobile.ui.screens.VeyraRecapArrivalBanner(
+                    season = recapSeason,
+                    onViewRecap = onOpenRecapStories,
+                    onDismiss = onDismissRecapBanner,
                 )
             }
         }

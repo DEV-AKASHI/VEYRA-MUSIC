@@ -53,8 +53,8 @@ const BrowseDetailView = defineAsyncComponent(() => import('../views/BrowseDetai
 const LiveShowsDialog = defineAsyncComponent(() => import('../dialogs/LiveShowsDialog.vue'));
 const PlaylistDialog = defineAsyncComponent(() => import('../dialogs/PlaylistDialog.vue'));
 const PodcastsView = defineAsyncComponent(() => import('../views/PodcastsView.vue'));
-const ReplayView = defineAsyncComponent(() => import('../views/ReplayView.vue'));
 const ReleaseRadarView = defineAsyncComponent(() => import('../views/ReleaseRadarView.vue'));
+const VeyraRecapView = defineAsyncComponent(() => import('../views/VeyraRecapView.vue'));
 const SettingsView = defineAsyncComponent(() => import('../settings/SettingsView.vue'));
 const SmartCrossfadeMixOverlay = defineAsyncComponent(() => import('../player/SmartCrossfadeMixOverlay.vue'));
 const UpdateDialog = defineAsyncComponent(() => import('../dialogs/UpdateDialog.vue'));
@@ -81,8 +81,8 @@ export default {
     PlaylistDialog,
     QueueView,
     RecentlyPlayedView,
-    ReplayView,
     ReleaseRadarView,
+    VeyraRecapView,
     RightPanel,
     SearchView,
     SectionMoreView,
@@ -286,7 +286,7 @@ export default {
               <PodcastsView v-else-if="activeView === 'podcasts'" :app="app" />
               <QueueView v-else-if="activeView === 'queue'" :app="app" />
               <RecentlyPlayedView v-else-if="activeView === 'history'" :app="app" />
-              <ReplayView v-else-if="activeView === 'replay'" :app="app" />
+              <VeyraRecapView v-else-if="activeView === 'recap'" :app="app" />
               <ReleaseRadarView v-else-if="activeView === 'releaseRadar'" :app="app" />
               <SearchView v-else :app="app" />
             </Transition>

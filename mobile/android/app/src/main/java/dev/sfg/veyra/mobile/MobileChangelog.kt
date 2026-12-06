@@ -33,51 +33,41 @@ object MobileChangelog {
 
     val RELEASE_NOTES_ES =
         """
-        ### Novedades
-        - **Rediseño Neumórfico Industrial en Ajustes**: Integraciones de Spotify Canvas, ListenBrainz, Qobuz, Last.fm, Discord y Cuenta en tarjetas squircle Obsidian Slate con bordes hairline y campos de entrada diseñados con foco en Azul Eléctrico.
-        - **Micro-interacciones y Animaciones Táctiles**: Compresión elástica con físicas spring, respuesta háptica, auras de elevación activas en selectores segmentados y avance suave de indicadores chevron.
-        - **Efecto Cristal Esmerilado Universal**: Renderizado neo-glassmórfico optimizado en Ajustes, Dispositivos, Biblioteca y Búsqueda.
-        - **Modo TV y Experiencia Ampliada**: Integración y refinamiento de navegación por foco D-Pad para pantallas grandes y dispositivos de sala.
-        - **Chromecast más estable**: Mantiene la sesión durante reconexiones breves, prioriza la red Wi‑Fi local y evita cortar streams de audio largos por tiempos de espera HTTP.
-        - **Reproductor de TV a pantalla completa**: Al elegir una canción, la TV abre directamente el reproductor principal.
+        ### Novedades (Exclusivo Android Móvil)
+        - **Ecualizador Paramétrico Completo (PEQ Pro)**: Alterna entre el modo Gráfico de 10 bandas y control paramétrico total por banda (`Peaking`, `Low Shelf`, `High Shelf`, frecuencia de `20 Hz` a `20 kHz`, ganancia y factor `Q`).
+        - **Perfiles AutoEQ Harman + Firma Oficial (32 modelos)**: Catálogo ampliado (QCY, Sony, Apple, Samsung, Nothing/CMF, Sennheiser, Bose, JBL, Soundcore, Audio-Technica, Beyerdynamic, Moondrop, Truthear, KZ y más) con aplicación automática al conectar audífonos o selección manual.
+        - **Convolver FIR + Importador `.wav` / `.irs`**: 5 perfiles acústicos de estudio integrados más soporte para importar impulsos propios (PCM 16/24/32-bit y Float hasta 512 taps).
+        - **ReplayGain (`-14 LUFS` sin compresión)**: Nivela el volumen entre canciones con ganancia estática EBU R128 sin aplastar el rango dinámico.
+        - **Modo Nocturno (DRC Inteligente)**: Eleva pasajes suaves y controla picos fuertes sin levantar el ruido de fondo.
+        - **Crossfeed Pro Personalizable**: Elige entre `BS2B`, `Chu Moy`, `Jan Meier` o modo `Custom` (`500–900 Hz` y nivel de mezcla).
 
-        ### Cambios
-        - **Paridad Estética Desktop y Mobile**: Unificación del sistema de diseño Enterprise Slate & Obsidian Industrial en diálogos, formularios y componentes de control.
-        - **Fluidez y Rendimiento de Renderizado**: Optimización de transiciones y capas gráficas aceleradas por hardware en Compose.
-        - **Gestión Avanzada de Cola**: Sincronización continua de cola y protección de autoplay.
+        ### Mejoras
+        - **Motor Acústico Veyra Pro**: *Tube Warmth* 2x sobremuestreado con filtro DC, *Claridad Dinámica* de transientes, *Excitador Armónico Sub-Bass*, Balance L/R y Modo Mono limpio.
+        - **Detección real de hardware y Ruta de Señal**: Identificación precisa de códecs Bluetooth/USB, formato real de fuente y eliminación de falsos positivos de Dolby Atmos en equipos sin ese hardware.
+        - **Respaldo completo y estabilidad en la nube**: Todos los nuevos parámetros DSP se incluyen al exportar/importar ajustes.
 
-        ### Correcciones
-        - **Preservación Total de Metadatos en Cola**: Resuelto el problema donde las pistas encoladas o del historial aparecían como «Artista desconocido» o títulos vacíos mediante caché en memoria y persistencia protegida contra el truncado IPC de Jetpack Media3.
-        - **Recuperación de streams rechazados**: Si YouTube responde 403 a una URL de NewPipe, se descarta ese cliente y la app cambia a otro perfil de reproducción en vez de repetir la URL rechazada.
-
-        ### Mantenimiento
-        - **Arquitectura de Audio y DSP**: Sincronización continua de motores WSOLA y modelos INT8 de seguimiento de ritmo.
-        - **Localización Bilingüe**: Textos y notas de versión completamente adaptados en Español e Inglés.
+        ### Nota
+        - Esta actualización aplica por ahora únicamente a la versión móvil (Android); escritorio y otras plataformas recibirán su actualización más adelante.
         """
             .trimIndent()
 
     val RELEASE_NOTES_EN =
         """
-        ### Added
-        - **Industrial Neumorphic Redesign in Settings**: Spotify Canvas, ListenBrainz, Qobuz, Last.fm, Discord, and Account actions redesigned as Obsidian Slate squircle cards with hairline borders, branded icon badges, and Electric Blue focused input fields.
-        - **Tactile Micro-interactions & Animations**: Spring physics tactile compression, haptic feedback, active elevation glow on segmented selectors, and smooth spring forward chevrons.
-        - **Universal Frosted Glass Effect**: Optimized neo-glassmorphic rendering across Settings, Devices, Library, and Search.
-        - **TV Mode & Living Room Experience**: Refined D-Pad focus navigation and responsive layouts for big screens.
-        - **More Stable Chromecast**: Preserves the Cast session through brief reconnects, prioritizes the local Wi-Fi network, and prevents long audio streams from timing out.
-        - **Full-screen TV player**: Selecting a song on TV opens the main player directly.
+        ### Added (Android Mobile Exclusive)
+        - **Full Parametric Equalizer (PEQ Pro)**: Switch between 10-band Graphic EQ and full per-band parametric control (`Peaking`, `Low Shelf`, `High Shelf`, `20 Hz`–`20 kHz` frequency, gain, and `Q` factor).
+        - **AutoEQ Harman + Official Signature Profiles (32 models)**: Expanded catalog (QCY, Sony, Apple, Samsung, Nothing/CMF, Sennheiser, Bose, JBL, Soundcore, Audio-Technica, Beyerdynamic, Moondrop, Truthear, KZ, and more) with automatic detection on connect or manual selection.
+        - **FIR Convolver + `.wav` / `.irs` Importer**: 5 built-in studio impulse profiles plus custom impulse import (16/24/32-bit PCM and Float up to 512 taps).
+        - **ReplayGain (`-14 LUFS` Static Leveling)**: Matches track loudness using EBU R128 static gain without dynamic range compression.
+        - **Night Mode (Smart DRC)**: Lifts quiet passages and gently tames loud peaks without boosting the noise floor.
+        - **Customizable Crossfeed Pro**: Choose between `BS2B`, `Chu Moy`, `Jan Meier`, or `Custom` (`500–900 Hz` cutoff and feed level).
 
-        ### Changed
-        - **Desktop & Mobile Aesthetic Parity**: Seamless alignment with the Enterprise Slate & Obsidian Industrial design system across dialogs, forms, and control panels.
-        - **Rendering Fluidity & Performance**: Hardware-accelerated graphicsLayer optimizations for silky smooth Compose animations.
-        - **Advanced Queue Management**: Continuous queue synchronization and autoplay protection.
+        ### Improved
+        - **Veyra Pro Acoustic Engine**: 2x oversampled *Tube Warmth* with DC blocker, *Dynamic Clarity* transient enhancer, *Sub-Bass Harmonic Exciter*, L/R Balance, and clean Mono Fold.
+        - **Accurate Hardware & Signal Path Detection**: Real Bluetooth/USB codec reporting, decoded source format readout, and elimination of false Dolby Atmos detection on unsupported devices.
+        - **Full Backup & Cloud Stability**: All new DSP settings are included in JSON backup export/import.
 
-        ### Fixed
-        - **Full Queue Metadata Preservation**: Completely resolved the issue causing queued and history tracks to lose their titles or display "Unknown Artist" with in-memory caching and persistence guarded against Jetpack Media3 IPC binder truncation.
-        - **Rejected stream recovery**: When YouTube returns 403 for a NewPipe URL, the app skips that rejected client and switches playback profiles instead of retrying the same URL.
-
-        ### Maintenance
-        - **Audio Architecture & DSP**: Seamless synchronization of WSOLA time-stretch engines and INT8 beat tracking models.
-        - **Bilingual Localization**: Changelogs and interface elements dynamically adapted for English and Spanish.
+        ### Note
+        - This release currently targets Android mobile only; desktop and other platforms will follow in a later release.
         """
             .trimIndent()
 

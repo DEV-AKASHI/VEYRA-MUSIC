@@ -66,12 +66,18 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -151,16 +157,17 @@ fun SettingsScreen(
     onConnectListenBrainz: (String) -> Unit = {},
     onDisconnectListenBrainz: () -> Unit = {},
     onConnectSpotify: () -> Unit = {},
-    qobuzStatus: dev.sfg.veyra.mobile.qobuz.QobuzStatus = dev.sfg.veyra.mobile.qobuz.QobuzStatus(),
-    onConnectQobuz: () -> Unit = {},
-    onDisconnectQobuz: () -> Unit = {},
-    onQobuzEnabledChange: (Boolean) -> Unit = {},
-    onQobuzQualityChange: (dev.sfg.veyra.mobile.qobuz.QobuzQuality) -> Unit = {},
     onDevices: () -> Unit,
     onWelcome: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onInstallUpdate: (MobileUpdateMetadata) -> Unit = {},
     onHomeLayout: () -> Unit = {},
+    onOpenRecap: () -> Unit = {},
+    onSendSupabaseKeepAlive: () -> Unit = {},
+    recapEventCount: Int = 0,
+    recapNextYear: Int = 2027,
+    recapPreviewEnabled: Boolean = false,
+    onToggleRecapPreview: (Boolean) -> Unit = {},
     /**
      * Separate from [onSettings] because switching Autoplay off also strips the tracks it added,
      * which only the view model can do.
@@ -257,10 +264,32 @@ fun SettingsScreen(
                     )
                     PanelDivider()
                     ToggleRow(
+                        title = stringResource(R.string.dsp_spatial_3d),
+                        subtitle = stringResource(R.string.dsp_spatial_3d_desc),
+                        checked = settings.equalizerConfig.spatialEnabled,
+                        onChecked = {
+                            onSettings(settings.copy(equalizerConfig = settings.equalizerConfig.copy(spatialEnabled = it)))
+                        },
+                    )
+                    PanelDivider()
+                    ToggleRow(
                         title = "EQ automático por salida",
                         subtitle = "Guarda y cambia el preset según Bluetooth, USB/Cable o Altavoz",
                         checked = settings.autoEqByOutputEnabled,
                         onChecked = { onSettings(settings.copy(autoEqByOutputEnabled = it)) },
+                    )
+                    PanelDivider()
+                    ToggleRow(
+                        title = "Adaptación inteligente por hardware",
+                        subtitle = "Detecta Dolby Atmos, Spatializer, LDAC/aptX y USB-DAC para optimizar Veyra Pro",
+                        checked = settings.equalizerConfig.adaptiveHardwareTuning,
+                        onChecked = {
+                            onSettings(
+                                settings.copy(
+                                    equalizerConfig = settings.equalizerConfig.copy(adaptiveHardwareTuning = it),
+                                ),
+                            )
+                        },
                     )
                     PanelDivider()
                     ClearCacheRow(
@@ -300,12 +329,9 @@ fun SettingsScreen(
                         onConnectSpotify = onConnectSpotify,
                     )
                     PanelDivider()
-                    QobuzSettingsCard(
-                        status = qobuzStatus,
-                        onConnect = onConnectQobuz,
-                        onDisconnect = onDisconnectQobuz,
-                        onEnabledChange = onQobuzEnabledChange,
-                        onQualityChange = onQobuzQualityChange,
+                    MetadataArtworkRow(
+                        settings = settings,
+                        onSettings = onSettings,
                     )
                     PanelDivider()
                     VeyraAccountSettingsCard(
@@ -313,9 +339,14 @@ fun SettingsScreen(
                         onSettings = onSettings,
                     )
                     PanelDivider()
+                    ActionRow(
+                        title = stringResource(R.string.supabase_keep_alive_title),
+                        subtitle = stringResource(R.string.supabase_keep_alive_desc),
+                        onClick = onSendSupabaseKeepAlive,
+                    )
+                    PanelDivider()
                     SourcesHealthRow(
                         ytSignedIn = auth is AuthState.SignedIn,
-                        qobuzConnected = qobuzStatus.isConnected,
                         spotifyConnected = settings.spotifySpdc.isNotBlank(),
                         supabaseSync = settings.bestMixSupabaseSync,
                     )
@@ -1280,7 +1311,6 @@ private fun MobilePlayerMode.description(context: Context): String =
 @Composable
 private fun SourcesHealthRow(
     ytSignedIn: Boolean,
-    qobuzConnected: Boolean,
     spotifyConnected: Boolean,
     supabaseSync: Boolean,
 ) {
@@ -1307,11 +1337,6 @@ private fun SourcesHealthRow(
                 size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
             )
             dev.sfg.veyra.mobile.ui.components.StatusPillBadge(
-                label = "QOBUZ",
-                status = if (qobuzConnected) dev.sfg.veyra.mobile.ui.components.StatusPillTone.ACTIVE else dev.sfg.veyra.mobile.ui.components.StatusPillTone.MUTED,
-                size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
-            )
-            dev.sfg.veyra.mobile.ui.components.StatusPillBadge(
                 label = "CANVAS",
                 status = if (spotifyConnected) dev.sfg.veyra.mobile.ui.components.StatusPillTone.SYNC else dev.sfg.veyra.mobile.ui.components.StatusPillTone.MUTED,
                 size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
@@ -1321,7 +1346,119 @@ private fun SourcesHealthRow(
                 status = if (supabaseSync) dev.sfg.veyra.mobile.ui.components.StatusPillTone.PRIMARY else dev.sfg.veyra.mobile.ui.components.StatusPillTone.MUTED,
                 size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
             )
+            dev.sfg.veyra.mobile.ui.components.StatusPillBadge(
+                label = "MB+CAA",
+                status = dev.sfg.veyra.mobile.ui.components.StatusPillTone.ACTIVE,
+                size = dev.sfg.veyra.mobile.ui.components.StatusPillSize.SM,
+            )
         }
+    }
+}
+
+@Composable
+private fun MetadataArtworkRow(
+    settings: OrchardSettings,
+    onSettings: (OrchardSettings) -> Unit,
+) {
+    var dialogOpen by remember { mutableStateOf(false) }
+    val hasCustomKey = settings.fanartApiKey.isNotBlank()
+    val hasFanart = hasCustomKey || dev.sfg.veyra.connect.BuildConfig.FANART_API_KEY.isNotBlank()
+    val subtitle = buildString {
+        append(stringResource(R.string.meta_artwork_subtitle))
+        append(" · ")
+        append(
+            if (hasFanart) stringResource(R.string.meta_artwork_fanart_configured)
+            else stringResource(R.string.meta_artwork_fanart_optional)
+        )
+    }
+
+    ActionRow(
+        title = stringResource(R.string.meta_artwork_title),
+        subtitle = subtitle,
+        onClick = { dialogOpen = true },
+    )
+
+    if (dialogOpen) {
+        var input by remember { mutableStateOf(settings.fanartApiKey) }
+        val isCyberpunk = LocalCyberpunkTheme.current
+        val dialogShape = if (isCyberpunk) VeyraCyber.shape else RoundedCornerShape(24.dp)
+        val containerColor = if (isCyberpunk) VeyraCyber.canvas else Color(0xFF0A101D).copy(alpha = 0.94f)
+        val accentColor = if (isCyberpunk) VeyraCyber.cyan else LocalAccent.current
+
+        AlertDialog(
+            onDismissRequest = { dialogOpen = false },
+            shape = dialogShape,
+            containerColor = containerColor,
+            title = {
+                Text(
+                    text = stringResource(R.string.meta_artwork_dialog_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = CanopyColors.Text,
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.meta_artwork_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CanopyColors.Muted,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        placeholder = {
+                            Text(stringResource(R.string.meta_artwork_dialog_placeholder), color = CanopyColors.Muted)
+                        },
+                        shape = if (isCyberpunk) VeyraCyber.shape else RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White.copy(alpha = 0.05f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = CanopyColors.Text,
+                            unfocusedTextColor = CanopyColors.Text,
+                            cursorColor = accentColor,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSettings(settings.copy(fanartApiKey = input.trim()))
+                        dialogOpen = false
+                    },
+                    shape = if (isCyberpunk) VeyraCyber.shape else RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_save),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.Black,
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasCustomKey) {
+                        TextButton(
+                            onClick = {
+                                onSettings(settings.copy(fanartApiKey = ""))
+                                dialogOpen = false
+                            },
+                        ) {
+                            Text(stringResource(R.string.meta_artwork_clear), color = CanopyColors.Muted)
+                        }
+                    }
+                    TextButton(onClick = { dialogOpen = false }) {
+                        Text(stringResource(R.string.action_cancel), color = CanopyColors.Text)
+                    }
+                }
+            },
+        )
     }
 }
 

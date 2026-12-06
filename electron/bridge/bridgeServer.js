@@ -48,6 +48,7 @@ export async function startBridgeServer({
   ensureSignedIn,
   fetchBrowserMusicHome,
   fetchFeed,
+  fetchMusicHistory,
   fetchMusicHomeFeed,
   fetchMusicLibraryCategory,
   fetchMusicLibraryFeed,
@@ -236,23 +237,6 @@ export async function startBridgeServer({
       });
       if (providerResult) {
         const { match, source } = providerResult;
-        console.info('[Qobuz] playback resolved', {
-          qobuzTrackId: match.qobuzTrackId,
-          matchMethod: match.method,
-          matchConfidence: match.confidence,
-          hires: match.hires,
-          bitDepth: source.bitDepth,
-          sampleRate: source.sampleRate,
-          channels: source.channels,
-          codec: source.codec,
-          formatId: source.formatId,
-          segmentCount: source.segmentCount,
-          seekPointCount: source.seekPointCount,
-          tableSamples: source.tableSamples,
-          totalSamples: source.totalSamples,
-          totalBytes: source.totalBytes,
-          expiresAt: source.expiresAt || null
-        });
         return {
           id: trackHint.originalVideoId || videoId,
           title: trackHint.title || match.title || 'Untitled',
@@ -264,15 +248,14 @@ export async function startBridgeServer({
           mediaKind: 'audio',
           mimeType: source.mimeType,
           preloadMode: source.preloadMode || 'auto',
-          itag: `qobuz-${source.formatId}`,
+          itag: `${providerResult.provider}-${source.formatId}`,
           bitrate: 0,
           playbackSource: providerResult.provider,
           authenticatedPlayback: true,
-          externalSource: 'Qobuz',
+          externalSource: source.externalSource || providerResult.provider,
           streamUrl: `http://127.0.0.1:${httpServer.address().port}/provider/${providerResult.provider}/${encodeURIComponent(source.playbackId)}`,
           streamExpiresAt: source.expiresAt || 0,
           providerPlaybackId: source.playbackId,
-          qobuzTrackId: match.qobuzTrackId,
           matchMethod: match.method,
           matchConfidence: match.confidence,
           hires: match.hires,
@@ -377,6 +360,7 @@ export async function startBridgeServer({
         playbackSource: stream.playbackSource || 'youtube',
         authenticatedPlayback: Boolean(stream.authenticated),
         externalSource: stream.externalSource || '',
+        loudnessDb: Number.isFinite(Number(stream.loudnessDb)) ? Number(stream.loudnessDb) : null,
         streamUrl: `${streamBaseUrl}?itag=${stream.format.itag}&media=${streamAsVideo ? 'video' : 'audio'}`, streamExpiresAt: stream.expiresAt || 0
       };
     }
@@ -521,6 +505,16 @@ export async function startBridgeServer({
         const yt = await musicClientForBrowse();
         const podcasts = await resolveMusicCollectionWithFallback(yt, 'podcast', { browseId: 'FEmusic_podcasts' });
         reply({ ok: true, data: normalizePodcastFeed(podcasts.data) });
+      } catch (error) {
+        reply({ ok: false, error: bridgeError(error) });
+      }
+    });
+
+    socket.on('music:history:feed', async (_payload, reply) => {
+      try {
+        await refreshBrowserAuth();
+        const yt = await ensureSignedIn();
+        reply({ ok: true, data: await fetchMusicHistory(yt) });
       } catch (error) {
         reply({ ok: false, error: bridgeError(error) });
       }

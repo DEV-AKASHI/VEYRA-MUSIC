@@ -88,7 +88,15 @@ class VeyraGraph(context: Context) {
         dev.sfg.veyra.mobile.playback.YouTubeChallengeSolver(context, http)
     }
     val spotifyCanvas = dev.sfg.veyra.mobile.spotify.SpotifyCanvasRepository(context, http, settings)
-    val artwork = ArtworkRepository(http, spotifyCanvas)
+    val musicBrainzMedia = dev.sfg.veyra.mobile.artwork.MusicBrainzMediaRepository(http)
+    val artwork = ArtworkRepository(
+        http = http,
+        spotifyCanvas = spotifyCanvas,
+        musicBrainzMedia = musicBrainzMedia,
+        fanartKeyProvider = {
+            settings.settings.value.fanartApiKey.ifBlank { dev.sfg.veyra.connect.BuildConfig.FANART_API_KEY }
+        },
+    )
     val downloads = DownloadManager(
         context = context,
         http = http,
@@ -100,7 +108,13 @@ class VeyraGraph(context: Context) {
         downloadAnimatedArtworkProvider = { settings.settings.value.downloadAnimatedArtwork },
         qualityProvider = { settings.settings.value.audioQuality },
     )
-    val artistImages = ArtistImageRepository(http)
+    val artistImages = ArtistImageRepository(
+        http = http,
+        musicBrainzMedia = musicBrainzMedia,
+        fanartKeyProvider = {
+            settings.settings.value.fanartApiKey.ifBlank { dev.sfg.veyra.connect.BuildConfig.FANART_API_KEY }
+        },
+    )
     val catalog = CatalogRepository(innerTube)
     val playlistActions = PlaylistActions(innerTube)
     val audioVersions = AudioVersionResolver(innerTube)
@@ -111,6 +125,7 @@ class VeyraGraph(context: Context) {
     val songLinks = SongLinksRepository(http)
     val lastfm = LastfmRepository(context, http, applicationScope)
     val listenBrainz = ListenBrainzRepository(context, http, applicationScope)
+    val recap = dev.sfg.veyra.mobile.recap.RecapRepository(context, applicationScope)
 
     /**
      * The transition the playback service has planned, or null when there is none.
@@ -142,9 +157,7 @@ class VeyraGraph(context: Context) {
     val transitionMarker = kotlinx.coroutines.flow.MutableStateFlow<dev.sfg.veyra.mobile.model.TransitionMarker?>(null)
     val warningEvent = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
     val activeBitrate = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val activeTrackIsQobuz = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val qobuz = dev.sfg.veyra.mobile.qobuz.QobuzRepository(context, applicationScope)
-    val qobuzResolver = dev.sfg.veyra.mobile.qobuz.QobuzResolver(qobuz, http)
+    val activeSourceFormat = kotlinx.coroutines.flow.MutableStateFlow("")
     val discordAuth = dev.sfg.veyra.mobile.discord.DiscordOAuthRepository(context, http, applicationScope)
     val discordPresence = dev.sfg.veyra.mobile.discord.DiscordPresenceCoordinator(
         context = context,

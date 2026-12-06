@@ -60,6 +60,8 @@ data class TrackArtwork(
 class ArtworkRepository(
     http: OkHttpClient,
     private val spotifyCanvas: dev.sfg.veyra.mobile.spotify.SpotifyCanvasRepository? = null,
+    private val musicBrainzMedia: MusicBrainzMediaRepository? = null,
+    private val fanartKeyProvider: () -> String = { "" },
 ) {
     private val client: OkHttpClient = http.newBuilder()
         // The lookup only upgrades artwork after the fact, so it can afford to wait
@@ -95,7 +97,9 @@ class ArtworkRepository(
             } else {
                 // The canvas repo stamps Spotify's own track id; consumers match artwork to the
                 // playing track by *our* id, so re-stamp it or the result is silently discarded.
-                canvas?.await()?.copy(trackId = track.id) ?: fromProviders
+                canvas?.await()?.copy(trackId = track.id)
+                    ?: fromProviders
+                    ?: musicBrainzMedia?.resolveCoverArtwork(track, fanartKeyProvider())
             }
         }
         synchronized(cache) { cache[key] = resolved }

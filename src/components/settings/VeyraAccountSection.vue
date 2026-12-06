@@ -29,7 +29,7 @@ import { CLOUD_SYNC_DISCLAIMER } from '../../services/cloudAnalysisSync.js';
 export default {
   name: 'VeyraAccountSection',
   props: { app: { type: Object, required: true } },
-  setup() {
+  setup(props) {
     const isConfigured = ref(supabaseClient.isConfigured());
     const user = ref(supabaseClient.getUser());
     const email = ref('');
@@ -53,6 +53,12 @@ export default {
     onUnmounted(() => {
       if (unsubscribe) unsubscribe();
     });
+
+    async function sendKeepAlive() {
+      const ok = await (props.app?.sendSupabaseKeepAliveNow?.() ?? supabaseClient.keepAlive(true));
+      statusMessage.value = ok ? 'Supabase keep-alive heartbeat sent.' : 'Could not reach Supabase.';
+      setTimeout(() => { statusMessage.value = ''; }, 3000);
+    }
 
     function saveConfig() {
       supabaseClient.setConfig({
@@ -105,6 +111,14 @@ export default {
       setTimeout(() => { statusMessage.value = ''; }, 3000);
     }
 
+    function toggleRecapPreview() {
+      const next = !props.app?.recapPreviewEnabled?.value;
+      props.app?.setRecapPreviewEnabled?.(next);
+      if (next) {
+        props.app?.openVeyraRecap?.({ startStories: false });
+      }
+    }
+
     return {
       isConfigured,
       user,
@@ -116,6 +130,12 @@ export default {
       errorMessage,
       statusMessage,
       isSubmitting,
+      sendKeepAlive,
+      toggleRecapPreview,
+      recapEvents: props.app?.recapEvents,
+      recapPreviewEnabled: props.app?.recapPreviewEnabled,
+      recapEdition: props.app?.recapEdition,
+      openVeyraRecap: props.app?.openVeyraRecap,
       disclaimer: CLOUD_SYNC_DISCLAIMER,
       saveConfig,
       handleSignIn,
@@ -222,6 +242,14 @@ export default {
 
     <div class="settings-actions account-actions">
       <button
+        v-if="isConfigured"
+        type="button"
+        class="settings-button"
+        @click="sendKeepAlive"
+      >
+        {{ $t('ui.account.keepAliveNow') }}
+      </button>
+      <button
         v-if="user"
         type="button"
         class="settings-link-button settings-link-button--danger"
@@ -230,6 +258,10 @@ export default {
         {{ $t('ui.account.signOut') }}
       </button>
     </div>
+
+    <p v-if="recapEvents" class="account-description" style="margin-top: 8px; opacity: 0.78;">
+      Veyra Recap: recolección silenciosa activa ({{ recapEvents.length }} escuchas) · Lanzamiento anual: 2 de diciembre de {{ recapEdition?.year || 2027 }}.
+    </p>
   </div>
 </template>
 

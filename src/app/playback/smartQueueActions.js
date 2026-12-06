@@ -59,7 +59,6 @@ export function installSmartQueueActions(ctx) {
       ...ctx.history.value,
       ...ctx.recentSessionTracks.value,
       ...ctx.pinnedTracks.value,
-      ...(ctx.replaySummary?.value?.tracks || []).map((entry) => entry.item),
       ...(ctx.browseDetail.value?.tracks || []),
       ...collectSectionItems(ctx.searchResult.value?.sections),
       ...collectSectionItems(ctx.homeData.value?.home?.sections),

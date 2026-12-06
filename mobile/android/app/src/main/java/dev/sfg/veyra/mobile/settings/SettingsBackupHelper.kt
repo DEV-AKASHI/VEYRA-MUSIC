@@ -14,6 +14,7 @@ package dev.sfg.veyra.mobile.settings
 import android.content.Context
 import android.net.Uri
 import dev.sfg.veyra.mobile.model.AudioQuality
+import dev.sfg.veyra.mobile.model.AudioOutputProfile
 import dev.sfg.veyra.mobile.model.EqualizerConfig
 import dev.sfg.veyra.mobile.model.MobilePlayerMode
 import dev.sfg.veyra.mobile.model.OrchardSettings
@@ -51,6 +52,28 @@ object SettingsBackupHelper {
                         .put("bassBoost", eq.bassBoost.toDouble())
                         .put("limiterEnabled", eq.limiterEnabled)
                         .put("crossfeedEnabled", eq.crossfeedEnabled)
+                        .put("spatialEnabled", eq.spatialEnabled)
+                        .put("spatialWidth", eq.spatialWidth.toDouble())
+                        .put("outputProfile", eq.outputProfile.name)
+                        .put("autoHeadroom", eq.autoHeadroom)
+                        .put("loudnessContour", eq.loudnessContour)
+                        .put("adaptiveHardwareTuning", eq.adaptiveHardwareTuning)
+                        .put("balance", eq.balance.toDouble())
+                        .put("monoFold", eq.monoFold)
+                        .put("subBassExciter", eq.subBassExciter.toDouble())
+                        .put("autoEqModelMatch", eq.autoEqModelMatch)
+                        .put("headphoneProfileId", eq.headphoneProfileId)
+                        .put("headphoneCurveStyle", eq.headphoneCurveStyle)
+                        .put("tubeWarmth", eq.tubeWarmth.toDouble())
+                        .put("firImpulseId", eq.firImpulseId)
+                        .put("customFirName", eq.customFirName)
+                        .put("dynamicClarity", eq.dynamicClarity.toDouble())
+                        .put("eqMode", eq.eqMode)
+                        .put("crossfeedPreset", eq.crossfeedPreset)
+                        .put("crossfeedCutoffHz", eq.crossfeedCutoffHz.toDouble())
+                        .put("crossfeedLevel", eq.crossfeedLevel.toDouble())
+                        .put("replayGainEnabled", eq.replayGainEnabled)
+                        .put("nightModeEnabled", eq.nightModeEnabled)
                         .put("gains", JSONArray(eq.gains)),
                 )
             context.contentResolver.openOutputStream(uri)?.use { stream ->
@@ -85,6 +108,53 @@ object SettingsBackupHelper {
                     ?: current.equalizerConfig.limiterEnabled,
                 crossfeedEnabled = eqObj?.optBoolean("crossfeedEnabled", current.equalizerConfig.crossfeedEnabled)
                     ?: current.equalizerConfig.crossfeedEnabled,
+                spatialEnabled = eqObj?.optBoolean("spatialEnabled", current.equalizerConfig.spatialEnabled)
+                    ?: current.equalizerConfig.spatialEnabled,
+                spatialWidth = eqObj?.optDouble("spatialWidth", current.equalizerConfig.spatialWidth.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.spatialWidth,
+                outputProfile = runCatching {
+                    AudioOutputProfile.valueOf(eqObj?.optString("outputProfile", current.equalizerConfig.outputProfile.name).orEmpty())
+                }.getOrDefault(current.equalizerConfig.outputProfile),
+                autoHeadroom = eqObj?.optBoolean("autoHeadroom", current.equalizerConfig.autoHeadroom)
+                    ?: current.equalizerConfig.autoHeadroom,
+                loudnessContour = eqObj?.optBoolean("loudnessContour", current.equalizerConfig.loudnessContour)
+                    ?: current.equalizerConfig.loudnessContour,
+                adaptiveHardwareTuning = eqObj?.optBoolean(
+                    "adaptiveHardwareTuning",
+                    current.equalizerConfig.adaptiveHardwareTuning,
+                ) ?: current.equalizerConfig.adaptiveHardwareTuning,
+                balance = eqObj?.optDouble("balance", current.equalizerConfig.balance.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.balance,
+                monoFold = eqObj?.optBoolean("monoFold", current.equalizerConfig.monoFold)
+                    ?: current.equalizerConfig.monoFold,
+                subBassExciter = eqObj?.optDouble("subBassExciter", current.equalizerConfig.subBassExciter.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.subBassExciter,
+                autoEqModelMatch = eqObj?.optBoolean("autoEqModelMatch", current.equalizerConfig.autoEqModelMatch)
+                    ?: current.equalizerConfig.autoEqModelMatch,
+                headphoneProfileId = eqObj?.optString("headphoneProfileId", current.equalizerConfig.headphoneProfileId)
+                    ?: current.equalizerConfig.headphoneProfileId,
+                headphoneCurveStyle = eqObj?.optString("headphoneCurveStyle", current.equalizerConfig.headphoneCurveStyle)
+                    ?: current.equalizerConfig.headphoneCurveStyle,
+                tubeWarmth = eqObj?.optDouble("tubeWarmth", current.equalizerConfig.tubeWarmth.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.tubeWarmth,
+                firImpulseId = eqObj?.optString("firImpulseId", current.equalizerConfig.firImpulseId)
+                    ?: current.equalizerConfig.firImpulseId,
+                customFirName = eqObj?.optString("customFirName", current.equalizerConfig.customFirName)
+                    ?: current.equalizerConfig.customFirName,
+                dynamicClarity = eqObj?.optDouble("dynamicClarity", current.equalizerConfig.dynamicClarity.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.dynamicClarity,
+                eqMode = eqObj?.optString("eqMode", current.equalizerConfig.eqMode)
+                    ?: current.equalizerConfig.eqMode,
+                crossfeedPreset = eqObj?.optString("crossfeedPreset", current.equalizerConfig.crossfeedPreset)
+                    ?: current.equalizerConfig.crossfeedPreset,
+                crossfeedCutoffHz = eqObj?.optDouble("crossfeedCutoffHz", current.equalizerConfig.crossfeedCutoffHz.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.crossfeedCutoffHz,
+                crossfeedLevel = eqObj?.optDouble("crossfeedLevel", current.equalizerConfig.crossfeedLevel.toDouble())?.toFloat()
+                    ?: current.equalizerConfig.crossfeedLevel,
+                replayGainEnabled = eqObj?.optBoolean("replayGainEnabled", current.equalizerConfig.replayGainEnabled)
+                    ?: current.equalizerConfig.replayGainEnabled,
+                nightModeEnabled = eqObj?.optBoolean("nightModeEnabled", current.equalizerConfig.nightModeEnabled)
+                    ?: current.equalizerConfig.nightModeEnabled,
             )
             current.copy(
                 playerMode = runCatching {

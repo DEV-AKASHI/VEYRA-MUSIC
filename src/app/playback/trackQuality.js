@@ -33,11 +33,11 @@ export function bitrateLabel(track) {
 }
 
 export function playbackQualityLabel(track) {
-  if (track?.playbackSource !== 'qobuz') return '';
+  if (!track?.externalSource || !track?.bitDepth) return '';
   const bitDepth = Number(track.bitDepth || 0);
   const rawSampleRate = Number(track.sampleRate || 0);
   const sampleRate = rawSampleRate >= 1000 ? rawSampleRate / 1000 : rawSampleRate;
-  const tier = track.hires || bitDepth > 16 || sampleRate > 48 ? 'Qobuz Hi-Res' : 'Qobuz Lossless';
+  const tier = track.hires || bitDepth > 16 || sampleRate > 48 ? 'Hi-Res' : 'Lossless';
   const format = [
     bitDepth ? `${bitDepth}-bit` : '',
     sampleRate ? `${Number(sampleRate.toFixed(1))} kHz` : ''

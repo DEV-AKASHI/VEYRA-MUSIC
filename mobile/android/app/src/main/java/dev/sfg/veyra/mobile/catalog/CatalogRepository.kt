@@ -143,6 +143,24 @@ class CatalogRepository(private val client: InnerTubeClient) {
         CatalogParser.home(client.browse("FEmusic_library_landing"))
     }
 
+    suspend fun musicHistory(): List<CatalogSection> = withContext(Dispatchers.IO) {
+        val root = client.browse("FEmusic_history")
+        val sections = CatalogParser.home(root).toMutableList()
+        var token = CatalogParser.homeContinuationToken(root)
+        var pages = 1
+        while (token.isNotBlank() && pages < 4) {
+            val page = runCatching { client.browseContinuation(token) }.getOrNull() ?: break
+            sections += CatalogParser.home(page)
+            val next = CatalogParser.homeContinuationToken(page)
+            if (next == token) break
+            token = next
+            pages++
+        }
+        sections.mapIndexed { index, section ->
+            section.copy(id = "history-$index-${section.title}")
+        }
+    }
+
     internal companion object {
         /** Enough pages to match the long, personalized Music home without making it unbounded. */
         const val MAX_HOME_PAGES = 12

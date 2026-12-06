@@ -167,7 +167,7 @@ test('provider tracks reuse decoded audio between analysis and transition prepar
   const previousWindow = globalThis.window;
   globalThis.window = { AudioContext: function AudioContextStub() { return context; } };
   try {
-    const providerUrl = 'http://127.0.0.1:1234/provider/qobuz/opaque-id';
+    const providerUrl = 'http://127.0.0.1:1234/provider/lossless/opaque-id';
     const [warmed, firstDecode] = await Promise.all([
       analyzer.warmDecodedAudio(providerUrl),
       analyzer.decodeAudio(providerUrl)
@@ -217,7 +217,7 @@ test('provider cache never evicts active Best Mix downloads', async () => {
   globalThis.window = { AudioContext: function AudioContextStub() { return context; } };
   try {
     const urls = Array.from({ length: 4 }, (_, index) =>
-      `http://127.0.0.1:1234/provider/qobuz/track-${index}`);
+      `http://127.0.0.1:1234/provider/lossless/track-${index}`);
     const decodes = urls.map((url) => analyzer.decodeAudio(url));
 
     assert.equal(downloads, 4);

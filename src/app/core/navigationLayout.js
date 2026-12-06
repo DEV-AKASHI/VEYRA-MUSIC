@@ -45,7 +45,7 @@ export const SIDEBAR_NAV_GROUPS = [
     items: [
       { id: 'queue', label: 'Queue', labelKey: 'nav.queue', icon: 'playlist_play' },
       { id: 'history', label: 'Recently Added', labelKey: 'nav.recentlyAdded', icon: 'schedule', requiresAuth: true },
-      { id: 'replay', label: 'Replay', labelKey: 'nav.replay', icon: 'leaderboard', requiresAuth: true },
+      { id: 'recap', label: 'Recap', labelKey: 'nav.recap', icon: 'auto_awesome' },
       { id: 'playlists', label: 'Playlists', labelKey: 'nav.playlists', icon: 'queue_music', requiresAuth: true },
       { id: 'songs', label: 'Songs', labelKey: 'nav.songs', icon: 'music_note', requiresAuth: true },
       { id: 'albums', label: 'Albums', labelKey: 'nav.albums', icon: 'album', requiresAuth: true },
@@ -160,7 +160,10 @@ export function installNavigationLayout(ctx) {
   });
 
   ctx.visibleSidebarNavGroups = computed(() => ctx.sidebarLayoutGroups.value
-    .map((group) => ({ ...group, items: group.items.filter((item) => item.visible) }))
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.visible && (item.id !== 'recap' || Boolean(ctx.recapVisible?.value)))
+    }))
     .filter((group) => group.items.length));
 
   ctx.visibleMiniSidebarItems = computed(() => {
@@ -218,7 +221,7 @@ export function installNavigationLayout(ctx) {
       case 'concerts': return ctx.activeView.value === 'search' && ctx.searchResult.value.source === 'ticketmaster';
       case 'queue': return ctx.activeView.value === 'queue';
       case 'history': return ctx.activeView.value === 'history';
-      case 'replay': return ctx.activeView.value === 'replay';
+      case 'recap': return ctx.activeView.value === 'recap';
       case 'playlists': return ctx.activeView.value === 'search' && sectionKey === 'library-playlists';
       case 'songs': return ctx.activeView.value === 'search' && sectionKey === 'library-songs';
       case 'albums': return ctx.activeView.value === 'search' && sectionKey === 'library-albums';
@@ -237,7 +240,7 @@ export function installNavigationLayout(ctx) {
       case 'concerts': return ctx.openLiveShows();
       case 'queue': return ctx.selectView('queue');
       case 'history': return ctx.selectView('history');
-      case 'replay': return ctx.selectView('replay');
+      case 'recap': return ctx.openVeyraRecap();
       case 'playlists': return ctx.showLibraryPlaylists();
       case 'songs': return ctx.showLibrarySongs();
       case 'albums': return ctx.showLibraryAlbums();

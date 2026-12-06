@@ -36,6 +36,16 @@ import {
 } from '../../audio/engine/audioFeatureCompatibility.js';
 import { ANALYSIS_PRIORITIES } from '../../audio/crossfade/smartCrossfadeAnalysis.js';
 import { parseAudioEngineProfile } from '../../audio/engine/audioEngineSchemas.js';
+import {
+  findHeadphoneProfileById,
+  headphoneProfileGains,
+  matchHeadphoneDevice
+} from '../../audio/engine/headphoneProfiles.js';
+import {
+  loadCustomFirFromStorage,
+  parseWavImpulseBytes,
+  saveCustomFirToStorage
+} from '../../audio/engine/firImpulses.js';
 
 export async function analyzeAutomaticEqTempo(smartAnalyzer, track) {
   if (!track?.id || typeof smartAnalyzer?.analyze !== 'function') return null;
@@ -110,6 +120,20 @@ export function installAudioEngineActions(ctx) {
     return Math.max(-12, Math.min(12, Number(ctx.audioEngineTrackGains.value[track?.id]) || 0));
   }
 
+  function trackReplayGain(track) {
+    const loudness = Number(track?.loudnessDb);
+    if (track?.loudnessDb != null && Number.isFinite(loudness)) {
+      return Math.max(-12, Math.min(6, -loudness));
+    }
+    return 0;
+  }
+
+  // Restore persisted custom .wav / .irs impulse if present.
+  const persistedFir = loadCustomFirFromStorage();
+  if (persistedFir?.pair) {
+    ctx.audioEngine.setCustomFirImpulse?.(persistedFir.pair);
+  }
+
   function persist() {
     try {
       const serialized = JSON.stringify({
@@ -125,11 +149,64 @@ export function installAudioEngineActions(ctx) {
 
   ctx.syncAudioEngineDecks = function syncAudioEngineDecks() {
     const activeGain = trackGain(ctx.activeTrack.value);
+    const activeReplay = trackReplayGain(ctx.activeTrack.value);
+    const nextReplay = trackReplayGain(ctx.queue.value[0]);
     ctx.activeTrackGainDb.value = activeGain;
     ctx.audioEngine.setTrackGain(ctx.currentAudio?.(), activeGain);
     ctx.audioEngine.setTrackGain(ctx.standbyAudio?.(), trackGain(ctx.queue.value[0]));
     ctx.audioEngine.setTrackGain(ctx.videoRef.value, activeGain);
     ctx.audioEngine.setTrackGain(ctx.videoAudioRef.value, activeGain);
+    ctx.audioEngine.setReplayGain?.(ctx.currentAudio?.(), activeReplay);
+    ctx.audioEngine.setReplayGain?.(ctx.standbyAudio?.(), nextReplay);
+    ctx.audioEngine.setReplayGain?.(ctx.videoRef.value, activeReplay);
+    ctx.audioEngine.setReplayGain?.(ctx.videoAudioRef.value, activeReplay);
+  };
+
+  ctx.applyHeadphoneProfile = function applyHeadphoneProfile(profileId, style = ctx.audioEngineConfig.value.headphoneCurveStyle) {
+    const curveStyle = style === 'OFFICIAL' ? 'OFFICIAL' : 'HARMAN';
+    const profile = findHeadphoneProfileById(profileId);
+    if (!profile) {
+      ctx.audioEngineConfig.value = {
+        ...ctx.audioEngineConfig.value,
+        headphoneProfileId: '',
+        headphoneCurveStyle: curveStyle,
+        autoEqModelMatch: true
+      };
+      return;
+    }
+    ctx.crossfadeMode.value = 'standard';
+    ctx.audioEngineConfig.value = {
+      ...ctx.audioEngineConfig.value,
+      enabled: true,
+      autoEqEnabled: false,
+      eqEnabled: true,
+      eqMode: 'graphic',
+      headphoneProfileId: profile.id,
+      headphoneCurveStyle: curveStyle,
+      gains: headphoneProfileGains(profile, curveStyle)
+    };
+    ctx.audioEngineMessage.value = `${profile.displayName} (${curveStyle === 'OFFICIAL' ? 'Firma Oficial' : 'AutoEQ Harman'})`;
+  };
+
+  ctx.importCustomFirImpulse = async function importCustomFirImpulse(file) {
+    if (!file) return false;
+    const buffer = await file.arrayBuffer();
+    const pair = parseWavImpulseBytes(buffer);
+    if (!pair) {
+      ctx.audioEngineMessage.value = 'Formato no soportado (usa WAV/IRS PCM 16/24/32-bit o Float).';
+      return false;
+    }
+    const name = file.name || 'Custom IR';
+    saveCustomFirToStorage(name, pair);
+    ctx.audioEngine.setCustomFirImpulse?.(pair);
+    ctx.audioEngineConfig.value = {
+      ...ctx.audioEngineConfig.value,
+      enabled: true,
+      firImpulseId: 'custom',
+      customFirName: name
+    };
+    ctx.audioEngineMessage.value = `Impulso FIR cargado: ${name} (${pair.left.length} taps)`;
+    return true;
   };
 
   ctx.setActiveTrackGain = function setActiveTrackGain(value) {
@@ -221,6 +298,23 @@ export function installAudioEngineActions(ctx) {
             label: device.label || t('ui.settingsExtras.audioOutputLabel', { number: index + 1 })
           }))
       ];
+      // Auto-match connected headphones against 32-model catalog when no manual profile is pinned.
+      const cfg = ctx.audioEngineConfig.value;
+      if (cfg.autoEqModelMatch && !cfg.headphoneProfileId) {
+        const activeDev = ctx.audioOutputDevices.value.find((d) => d.deviceId === cfg.outputDeviceId)
+          || ctx.audioOutputDevices.value.find((d) => d.deviceId !== 'default');
+        const matched = matchHeadphoneDevice(activeDev?.label);
+        if (matched) {
+          ctx.audioEngineConfig.value = {
+            ...cfg,
+            enabled: true,
+            autoEqEnabled: false,
+            eqEnabled: true,
+            eqMode: 'graphic',
+            gains: headphoneProfileGains(matched, cfg.headphoneCurveStyle)
+          };
+        }
+      }
     } catch (error) {
       ctx.audioEngineMessage.value = error.message || t('ui.settingsExtras.outputListUnavailable');
     } finally {

@@ -210,18 +210,77 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
     val lyrics: StateFlow<LoadState<List<LyricLine>>> = mutableLyrics.asStateFlow()
     val discordAuth: StateFlow<dev.sfg.veyra.mobile.discord.DiscordAuthState> = graph.discordAuth.authState
     val discordConnection: StateFlow<dev.sfg.veyra.mobile.discord.GatewayConnectionState> = graph.discordPresence.connectionState
-    val qobuzStatus: StateFlow<dev.sfg.veyra.mobile.qobuz.QobuzStatus> = graph.qobuz.status
-    val activeTrackIsQobuz: StateFlow<Boolean> = graph.activeTrackIsQobuz.asStateFlow()
-
-    fun connectQobuz(token: String, userId: Long) = graph.qobuz.connect(token, userId)
-    fun disconnectQobuz() = graph.qobuz.disconnect()
-    fun setQobuzEnabled(enabled: Boolean) = graph.qobuz.setEnabled(enabled)
-    fun setQobuzQuality(quality: dev.sfg.veyra.mobile.qobuz.QobuzQuality) = graph.qobuz.setQuality(quality)
 
     val lastfmState: StateFlow<dev.sfg.veyra.mobile.lastfm.LastfmState> = graph.lastfm.state
     val listenBrainzState: StateFlow<dev.sfg.veyra.mobile.listenbrainz.ListenBrainzState> = graph.listenBrainz.state
+    private val mutableRecapPeriod = MutableStateFlow(dev.sfg.veyra.mobile.recap.RecapPeriod.YEAR)
+    val recapPeriod: StateFlow<dev.sfg.veyra.mobile.recap.RecapPeriod> = mutableRecapPeriod.asStateFlow()
+    val recapPreviewEnabled: StateFlow<Boolean> = graph.recap.previewEnabled
+    val recapEventCount: StateFlow<Int> = graph.recap.events.map { it.size }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        graph.recap.events.value.size,
+    )
+    val recapSeasonState: StateFlow<dev.sfg.veyra.mobile.recap.RecapSeasonState> = combine(
+        graph.recap.events,
+        graph.recap.previewEnabled,
+        graph.recap.artistPhotos,
+    ) { events, preview, photos ->
+        val raw = dev.sfg.veyra.mobile.recap.getRecapSeasonState(events, System.currentTimeMillis(), preview)
+        raw.copy(
+            summary = raw.summary.copy(
+                topArtists = raw.summary.topArtists.map { a ->
+                    val portrait = photos[a.name.trim().lowercase(java.util.Locale.US)]
+                    if (!portrait.isNullOrBlank()) a.copy(artworkUrl = portrait) else a
+                },
+            ),
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        dev.sfg.veyra.mobile.recap.getRecapSeasonState(emptyList(), System.currentTimeMillis(), false),
+    )
+    val recapSummary: StateFlow<dev.sfg.veyra.mobile.recap.VeyraRecapSummary> = combine(
+        graph.recap.events,
+        mutableRecapPeriod,
+        graph.recap.artistPhotos,
+        recapSeasonState,
+    ) { events, period, photos, season ->
+        val raw = dev.sfg.veyra.mobile.recap.aggregateRecap(
+            events = events,
+            period = period,
+            nowMs = System.currentTimeMillis(),
+            targetYear = if (period == dev.sfg.veyra.mobile.recap.RecapPeriod.YEAR && season.isSeasonActive) season.recapYear else null,
+        )
+        val effective = if (season.isPreview && period == dev.sfg.veyra.mobile.recap.RecapPeriod.YEAR && !raw.hasData) {
+            dev.sfg.veyra.mobile.recap.aggregateRecap(events, dev.sfg.veyra.mobile.recap.RecapPeriod.ALL)
+        } else raw
+        effective.copy(
+            topArtists = effective.topArtists.map { a ->
+                val portrait = photos[a.name.trim().lowercase(java.util.Locale.US)]
+                if (!portrait.isNullOrBlank()) a.copy(artworkUrl = portrait) else a
+            },
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        dev.sfg.veyra.mobile.recap.aggregateRecap(emptyList(), dev.sfg.veyra.mobile.recap.RecapPeriod.YEAR),
+    )
+    val recapBannerVisible: StateFlow<Boolean> = combine(
+        recapSeasonState,
+        graph.recap.dismissedYear,
+    ) { season, dismissed ->
+        season.isVisible && season.summary.hasData && dismissed != season.recapYear
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val mutableRecapAutoStartStories = MutableStateFlow(false)
+    val recapAutoStartStories: StateFlow<Boolean> = mutableRecapAutoStartStories.asStateFlow()
+    private val mutableRecapBusy = MutableStateFlow(false)
+    val recapBusy: StateFlow<Boolean> = mutableRecapBusy.asStateFlow()
+    private val mutableSupabaseKeepAliveAt = MutableStateFlow(SupabaseSyncService(application).lastKeepAliveAtMs())
+    val supabaseKeepAliveAt: StateFlow<Long> = mutableSupabaseKeepAliveAt.asStateFlow()
 
     val activeBitrate: StateFlow<Int> = graph.activeBitrate.asStateFlow()
+    val activeSourceFormat: StateFlow<String> = graph.activeSourceFormat.asStateFlow()
     val isOnline: StateFlow<Boolean> = graph.networkMonitor.isOnline
     val downloads: StateFlow<Map<String, dev.sfg.veyra.mobile.download.DownloadItem>> = graph.downloads.downloads
     val downloadedTrackIds: StateFlow<Set<String>> = graph.downloads.downloadedTrackIds
@@ -429,9 +488,8 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
         observeAutoplay()
         observeAutoDownloadOnPlay()
         observeConnectDeviceSync()
-        viewModelScope.launch(Dispatchers.IO) {
-            SupabaseSyncService(application).keepAlivePing()
-        }
+        observeVeyraRecapPlayback()
+        startSupabaseKeepAliveLoop()
     }
 
     private fun observeNetworkState() {
@@ -453,7 +511,7 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
                     track?.let { Triple(it.id, it.musicVideoType, it.musicVideoId) }
                 }
                 .collectLatest { track ->
-                    if (track == null || track.isQobuz) {
+                    if (track == null) {
                         mutableMusicVideo.value = MusicVideoState()
                         return@collectLatest
                     }
@@ -1512,7 +1570,9 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
     fun beginSignIn() = graph.auth.beginSignIn()
     fun completeSignIn(cookie: String, visitorData: String, dataSyncId: String) = graph.auth.completeSignIn(cookie, visitorData, dataSyncId)
     fun cancelSignIn() = graph.auth.cancelSignIn()
-    fun signOut() = graph.auth.signOut()
+    fun signOut() {
+        graph.auth.signOut()
+    }
 
     fun shareTrack(track: Track, albumContext: String? = null, artistContext: String? = null) =
         songLinksCoordinator.shareTrack(track, albumContext, artistContext)
@@ -1800,6 +1860,214 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnectListenBrainz() = graph.listenBrainz.disconnect()
+
+    fun setRecapPeriod(period: dev.sfg.veyra.mobile.recap.RecapPeriod) {
+        mutableRecapPeriod.value = period
+    }
+
+    fun setRecapPreviewEnabled(enabled: Boolean) {
+        graph.recap.setPreviewEnabled(enabled)
+        if (enabled) enrichRecapMetadata()
+    }
+
+    fun dismissRecapBanner() {
+        graph.recap.dismissBannerForYear(recapSeasonState.value.recapYear)
+    }
+
+    fun requestRecapAutoStartStories() {
+        mutableRecapAutoStartStories.value = true
+    }
+
+    fun consumeRecapAutoStartStories() {
+        mutableRecapAutoStartStories.value = false
+    }
+
+    fun enrichRecapMetadata() {
+        viewModelScope.launch {
+            runCatching { graph.recap.enrichMetadata(graph.artistImages, graph.http) }
+        }
+    }
+
+    fun sendSupabaseKeepAliveNow() {
+        viewModelScope.launch {
+            val svc = SupabaseSyncService(getApplication())
+            val ok = svc.keepAlivePing(force = true)
+            if (ok) {
+                mutableSupabaseKeepAliveAt.value = svc.lastKeepAliveAtMs()
+                graph.postWarning(getApplication<Application>().getString(R.string.recap_supabase_ping_ok))
+            } else {
+                graph.postWarning(getApplication<Application>().getString(R.string.recap_supabase_ping_fail))
+            }
+        }
+    }
+
+    fun syncRecapCloud() {
+        viewModelScope.launch {
+            runCatching { graph.recap.syncWithSupabase() }
+        }
+    }
+
+    fun importYouTubeMusicHistoryForRecap() {
+        if (graph.auth.state.value !is AuthState.SignedIn) {
+            graph.postWarning(getApplication<Application>().getString(R.string.recap_sign_in_required))
+            return
+        }
+        viewModelScope.launch {
+            mutableRecapBusy.value = true
+            runCatching {
+                val sections = graph.catalog.musicHistory()
+                graph.recap.importYouTubeMusicHistory(sections)
+            }.onSuccess { added ->
+                if (added > 0) enrichRecapMetadata()
+                val msg = if (added > 0) {
+                    getApplication<Application>().getString(R.string.recap_imported_ytm_count, added)
+                } else {
+                    getApplication<Application>().getString(R.string.recap_imported_ytm_none)
+                }
+                graph.postWarning(msg)
+            }.onFailure {
+                graph.postWarning(it.message ?: getApplication<Application>().getString(R.string.recap_import_failed))
+            }
+            mutableRecapBusy.value = false
+        }
+    }
+
+    fun importGoogleTakeoutForRecap(uri: android.net.Uri) {
+        viewModelScope.launch {
+            mutableRecapBusy.value = true
+            runCatching {
+                val jsonText = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+                        it.bufferedReader(Charsets.UTF_8).readText()
+                    }.orEmpty()
+                }
+                graph.recap.importGoogleTakeout(jsonText)
+            }.onSuccess { added ->
+                if (added > 0) enrichRecapMetadata()
+                val msg = if (added > 0) {
+                    getApplication<Application>().getString(R.string.recap_imported_takeout_count, added)
+                } else {
+                    getApplication<Application>().getString(R.string.recap_imported_takeout_none)
+                }
+                graph.postWarning(msg)
+            }.onFailure {
+                graph.postWarning(it.message ?: getApplication<Application>().getString(R.string.recap_import_failed))
+            }
+            mutableRecapBusy.value = false
+        }
+    }
+
+    fun saveRecapAsPlaylist() {
+        val summary = recapSummary.value
+        val tracks = summary.playlistTracks
+        if (tracks.isEmpty()) return
+        if (graph.auth.state.value !is AuthState.SignedIn) {
+            graph.postWarning(getApplication<Application>().getString(R.string.msg_sign_in_playlists))
+            return
+        }
+        val periodName = when (summary.period) {
+            dev.sfg.veyra.mobile.recap.RecapPeriod.WEEK -> getApplication<Application>().getString(R.string.recap_period_week)
+            dev.sfg.veyra.mobile.recap.RecapPeriod.MONTH -> getApplication<Application>().getString(R.string.recap_period_month)
+            dev.sfg.veyra.mobile.recap.RecapPeriod.YEAR -> java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+            dev.sfg.veyra.mobile.recap.RecapPeriod.ALL -> getApplication<Application>().getString(R.string.recap_period_all)
+        }
+        val title = getApplication<Application>().getString(R.string.recap_playlist_name, periodName)
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val createdId = graph.playlistActions.createWithTracks(title, tracks.map { it.id })
+                    graph.library.addCreatedPlaylist(
+                        Playlist(
+                            id = createdId,
+                            title = title,
+                            author = "Veyra Music",
+                            artworkUrl = tracks.firstOrNull()?.artworkUrl.orEmpty(),
+                            tracks = tracks,
+                        ),
+                    )
+                    runCatching { graph.library.refreshSignedInLibrary() }
+                }
+            }.onSuccess {
+                graph.postWarning(getApplication<Application>().getString(R.string.msg_playlist_created, title))
+            }.onFailure {
+                graph.postWarning(it.message ?: getApplication<Application>().getString(R.string.msg_could_not_create_playlist))
+            }
+        }
+    }
+
+    private fun startSupabaseKeepAliveLoop() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val svc = SupabaseSyncService(getApplication())
+            while (true) {
+                if (svc.keepAlivePing()) {
+                    mutableSupabaseKeepAliveAt.value = svc.lastKeepAliveAtMs()
+                }
+                delay(60L * 60L * 1000L)
+            }
+        }
+    }
+
+    private fun observeVeyraRecapPlayback() {
+        viewModelScope.launch {
+            var activeId = ""
+            var eventId = ""
+            var activeTrack: Track? = null
+            var startedAtMs = 0L
+            var listenedMs = 0L
+            var lastTickMs = 0L
+            var recorded = false
+
+            fun commitIfEligible() {
+                val track = activeTrack ?: return
+                val durMs = track.durationMs
+                if (!dev.sfg.veyra.mobile.recap.shouldCountListen(durMs, listenedMs)) return
+                val features = runCatching { graph.bestMixFeatures.load(listOf(track.id))[track.id] }.getOrNull()
+                graph.recap.recordListen(
+                    dev.sfg.veyra.mobile.recap.ListeningEvent(
+                        id = eventId,
+                        videoId = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        artworkUrl = track.artworkUrl,
+                        durationMs = durMs,
+                        listenedMs = listenedMs,
+                        bpm = features?.bpm ?: 0.0,
+                        musicalKey = features?.key.orEmpty(),
+                        source = "veyra",
+                        playedAtMs = startedAtMs,
+                    ),
+                )
+                recorded = true
+            }
+
+            while (true) {
+                val snap = targetPlayback.value
+                val track = snap.currentTrack
+                val now = System.currentTimeMillis()
+                if (track == null || track.id != activeId) {
+                    if (recorded) commitIfEligible()
+                    activeId = track?.id.orEmpty()
+                    activeTrack = track
+                    startedAtMs = now
+                    eventId = if (activeId.isNotEmpty()) "veyra:$activeId:$startedAtMs" else ""
+                    listenedMs = 0L
+                    lastTickMs = now
+                    recorded = false
+                } else {
+                    if (snap.isPlaying && !snap.playingVideo) {
+                        val delta = (now - lastTickMs).coerceIn(0L, 5_000L)
+                        listenedMs += delta
+                        if (!recorded && dev.sfg.veyra.mobile.recap.shouldCountListen(track.durationMs, listenedMs)) {
+                            commitIfEligible()
+                        }
+                    }
+                    lastTickMs = now
+                }
+                delay(2_000L)
+            }
+        }
+    }
 
     private suspend fun transferToRemote(target: PlaybackTarget.Remote) {
         performTransferToRemote(target, local, graph, targetCoordinator, getApplication())
