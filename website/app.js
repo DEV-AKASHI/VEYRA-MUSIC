@@ -8,11 +8,11 @@
 
   const OFFICIAL_RELEASES_API = 'https://api.github.com/repos/DEV-AKASHI/VEYRA-MUSIC/releases?per_page=15';
   const RELEASES_PAGE_URL = 'https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases';
-  const CACHE_KEY = 'veyra_releases_cache_v3';
+  const CACHE_KEY = 'veyra_releases_cache_v4';
   const CACHE_TTL_MS = 15 * 60 * 1000;
   const IS_LOCAL_PREVIEW = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
 
-  const FALLBACK_VERSION = 'v1.0.4';
+  const FALLBACK_VERSION = 'v1.0.5';
   const TV_EXPERIMENTAL_VERSION = 'v1.0.3';
 
   const PLATFORM_STATES = {
@@ -23,17 +23,17 @@
   };
 
   let DOWNLOAD_URLS = {
-    mobile: IS_LOCAL_PREVIEW ? 'downloads/Veyra-Music-Android-1.0.4-mobile.apk' : 'https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.4-mobile/veyramusic.apk',
+    mobile: IS_LOCAL_PREVIEW ? 'downloads/Veyra-Music-Android-1.0.5-mobile.apk' : 'https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.5-mobile/veyramusic.apk',
     tv: `https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/${TV_EXPERIMENTAL_VERSION}/veyramusic.apk`,
     linux: null,
     windows: null
   };
 
   const OFFICIAL_HASHES = {
-    '6022458d957d2a33e05069f674ee8d3d8eb0a2fd82cddf5c6a482ced3c75e9a6': {
-      file: 'veyramusic-1.0.4.apk',
-      platform: 'Android Móvil (Nueva Versión v1.0.4)',
-      size: '~162.4 MB'
+    'e4265ab6f02089aeb109bc11b91365d784626852fc7f6b6d93ee47f8f54e0cc1': {
+      file: 'veyramusic-1.0.5.apk',
+      platform: 'Android Móvil (Nueva Versión v1.0.5)',
+      size: '~162.6 MB'
     },
     '034b197254d114191e95e1fe55f1d452ee216629ee6bd49556157cf67085f999': {
       file: 'Veyra-Music-TV-1.0.3-tv.apk',
@@ -126,7 +126,7 @@
 
     if (/android/.test(ua)) return 'mobile';
 
-    const desktopRedirectMeta = 'Linux y Windows pausados temporalmente • Usa Android Móvil v1.0.4';
+    const desktopRedirectMeta = 'Linux y Windows pausados temporalmente • Usa Android Móvil v1.0.5';
     return {
       isDesktopPaused: /win|mac|linux/.test(ua),
       meta: desktopRedirectMeta
@@ -168,7 +168,7 @@
     if (archEl) archEl.textContent = `APK · ${FALLBACK_VERSION}`;
     if (btnEl) {
       btnEl.href = DOWNLOAD_URLS.mobile;
-      btnEl.setAttribute('download', 'Veyra-Music-Android-1.0.4-mobile.apk');
+      btnEl.setAttribute('download', 'Veyra-Music-Android-1.0.5-mobile.apk');
     }
     if (btnLabelEl) btnLabelEl.textContent = `Descargar Nueva Versión Móvil (${FALLBACK_VERSION})`;
     if (metaEl) {
@@ -347,7 +347,7 @@
     function openModal(trigger) {
       lastTriggerButton = trigger || document.activeElement;
       const qrTarget = IS_LOCAL_PREVIEW
-        ? `${window.location.origin}/downloads/Veyra-Music-Android-1.0.4-mobile.apk`
+        ? `${window.location.origin}/downloads/Veyra-Music-Android-1.0.5-mobile.apk`
         : DOWNLOAD_URLS.mobile;
       drawQrCanvas('qr-code-canvas', qrTarget);
       if (urlHint) urlHint.textContent = qrTarget;
@@ -590,7 +590,7 @@
 
       const label = dlBtn.id === 'tv-download-btn'
         ? 'Descargando Smart TV Experimental (.apk)...'
-        : `Preparando ${dlBtn.getAttribute('download') || 'Veyra Móvil v1.0.4'}...`;
+        : `Preparando ${dlBtn.getAttribute('download') || 'Veyra Móvil v1.0.5'}...`;
       showToast(label);
     });
   }

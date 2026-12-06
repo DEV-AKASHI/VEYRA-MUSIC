@@ -1,9 +1,9 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "codename": "Liquid Aurora",
-  "versionCode": 5,
-  "apkUrl": "https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.4-mobile/veyramusic.apk",
-  "sha256": "6022458d957d2a33e05069f674ee8d3d8eb0a2fd82cddf5c6a482ced3c75e9a6",
-  "publishedAt": "2026-11-22T04:26:18Z",
-  "releaseNotes": "Estreno de Liquid Aurora y Cyberpunk UI, espectro PCM de 12 bandas en tiempo real, Aura Sync RGB al ritmo y gestión completa de listas de reproducción conectadas a YouTube Music."
+  "versionCode": 6,
+  "apkUrl": "https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.5-mobile/veyramusic.apk",
+  "sha256": "e4265ab6f02089aeb109bc11b91365d784626852fc7f6b6d93ee47f8f54e0cc1",
+  "publishedAt": "2026-12-06T05:35:57Z",
+  "releaseNotes": "Motor Acústico Veyra Pro: PEQ Pro paramétrico completo, 32 perfiles AutoEQ Harman + Firma Oficial (automático/manual), Convolver FIR con importador .wav/.irs, ReplayGain -14 LUFS sin compresión, Modo Nocturno DRC, Crossfeed Pro y detección real de hardware/códecs."
 }
