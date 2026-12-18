@@ -20,6 +20,20 @@
 
 ## Registro de trabajo
 
+### Cliente Móvil v1.0.5-mobile y Paridad Veyra Pro DSP en Desktop (Estado Actual — Dic 2026)
+
+- **Versión móvil publicada:** `1.0.5` (`versionCode = 6`, tag `v1.0.5-mobile`, APK `162.6 MB`, SHA-256 `e4265ab6f02089aeb109bc11b91365d784626852fc7f6b6d93ee47f8f54e0cc1`).
+- **Política de entregas:** Por ahora solo se publica la versión móvil Android (tags `vX.Y.Z-mobile` -> `mobile_only = true` en `.github/workflows/release.yml`, omitiendo Desktop). `website/index.html`, `website/app.js` y `website/latest-android.json` ya están sincronizados a `v1.0.5-mobile` (commit `41b6e87`).
+- **Motor Acústico Veyra Pro (Android + Desktop):**
+  - **PEQ Pro paramétrico completo** (`PEAKING`, `LOW_SHELF`, `HIGH_SHELF`, `20–20000 Hz`, `-12..+12 dB`, `Q` `0.25–12.0`) junto al modo Gráfico 10B.
+  - **Catálogo AutoEQ Harman + Firma Oficial (32 modelos)** en `AutoEqCatalog.kt` y `src/audio/engine/headphoneProfiles.js` con detección automática al conectar audífonos y selector manual.
+  - **Convolver FIR + Importador `.wav` / `.irs`:** 5 presets de estudio de 128 taps (`studio_clarity`, `mastering_stage`, `velvet_stage`, `punch_transient`, `concert_air`) + parser RIFF/WAVE puro (PCM 16/24/32-bit y Float hasta 512 taps) en `CustomFirWavLoader.kt` y `src/audio/engine/firImpulses.js`.
+  - **ReplayGain `-14 LUFS` estático (EBU R128 sin compresión):** lectura de `playerConfig.audioConfig.loudnessDb` en `YouTubeStreamResolver.kt` y `electron/playback/playbackService.js` (con fallback a `energyCurve` en Android) y swap sincronizado de `playerEq`/`spareEq` en `adoptPlayer`.
+  - **Modo Nocturno (DRC Inteligente)** y **Crossfeed Pro** (`BS2B`, `Chu Moy`, `Jan Meier`, `Custom` `500–900 Hz` y mezcla `5–45%`), además de **Tube Warmth 2x** con filtro DC 12 Hz, **Claridad Dinámica**, **Sub-Bass Exciter**, **Balance L/R** y **Mono Fold**.
+- **Detección real de Hardware/Códecs en Android 16:** Eliminado falso positivo de Dolby Atmos (UUID helper AAC `ec7178ec-...`), eliminado uso de `BluetoothA2dp.getActiveDevice()` bloqueado por `hiddenapi`, añadido soporte `CODEC_CONFIG_CHANGED`, formato decodificado real (`Opus • 48 kHz`, etc.) y `AudioSignalPathSheet` actualizado.
+- **Veyra Recap:** Implementado en Desktop y Android (8 capítulos editoriales con soundtrack continuo), pero **oculto hasta el 2 de diciembre de 2027** (sin preview ni mención en changelogs). Maqueta local `veyra-recap-design-preview.html` excluida en `.gitignore`.
+- **Limpieza y metadatos:** Se eliminó la integración heredada de Qobuz y se integró enriquecimiento con MusicBrainz / Cover Art Archive / Fanart.tv.
+
 ### Dirección móvil: Aurora y Cyberpunk
 
 - Se estableció `PRODUCT.md` como fuente de verdad funcional para Veyra Music Mobile y `DESIGN.md` como contrato del rediseño.
@@ -107,25 +121,22 @@
     - `.github/workflows/release.yml`: Publicación exclusiva de paquetes `veyra-packages-*` (.zip, .tar.zst), instaladores de Windows `Veyra-Setup-*.exe` y sincronización con Cloudflare R2 sin duplicados legacy.
     - Única compatibilidad heredada conservada: lectura pasiva de claves `orchard:*` en `localStorage` del cliente para no borrar datos locales o favoritos previos.
 
-### 4. Sistema Keep-Alive de Supabase (Señales cada 4 días) [COMPLETADO]
+### 4. Sistema Keep-Alive de Supabase (Señales cada 24 horas) [COMPLETADO]
 - **Objetivo:** Prevenir que la instancia oficial de Supabase (`furkfhzvvgxlyxukqomm.supabase.co`) se suspenda por inactividad (el plan gratuito se pausa a los 7 días sin peticiones).
-- **Implementación multinivel:**
+- **Implementación multinivel (actualizada de 4 días a 24 horas):**
   1. **Frontend / Desktop Client (`src/services/supabaseClient.js` y `src/app/core/lifecycle.js`):**
-     - Método `supabaseClient.keepAlive(force = false)` que consulta `localStorage.getItem('veyra_supabase_last_ping')`.
-     - Si han pasado más de 4 días (o en force), ejecuta una consulta ultraligera `GET /rest/v1/track_analysis?select=video_id&limit=1` con headers de autenticación apikey y actualiza la marca de tiempo.
-     - `startKeepAliveScheduler()` se invoca en `onMounted` del ciclo de vida de la app y programa un chequeo diario (cada 24 horas).
+     - Método `supabaseClient.keepAlive(force = false)` con umbral de 24 horas respaldado en `localStorage`.
   2. **Cliente Android (`mobile/.../SupabaseSyncService.kt` y `VeyraViewModel.kt`):**
-     - Método `keepAlivePing(force = false)` con umbral de 4 días respaldado en `SharedPreferences`.
-     - Disparado en corrutina asíncrona en `init` de `VeyraViewModel`.
+     - Método `keepAlivePing(force = false)` con umbral de 24 horas respaldado en `SharedPreferences`.
   3. **GitHub Actions Standing Cron (`.github/workflows/supabase-keepalive.yml`):**
-     - Flujo programado con cron `0 12 */4 * *` (cada 4 días a las 12:00 UTC) que realiza un ping HTTP a Supabase. Garantiza actividad constante incluso si no se abre la aplicación durante semanas o meses.
+     - Cron diario `0 12 * * *` (cada 24 horas a las 12:00 UTC) usando secretos `SUPABASE_URL` y `SUPABASE_ANON_KEY`, llamando a `POST /rest/v1/rpc/keep_alive` con fallback a `track_analysis`.
   4. **Suite de Pruebas (`test/supabaseKeepAlive.test.js`):**
-     - Pruebas unitarias completas que validan el salto cuando está dentro de los 4 días, ejecución tras superar el umbral, forzado manual y manejo tolerante a fallos de red.
+     - Pruebas unitarias actualizadas al intervalo de 24 horas.
 
 ### 5. Estructura de Releases (`releases/`)
-- `releases/mobile/`: Especificaciones del APK de producción v1.0.0 (`app-release.apk`), min SDK 31+, arquitecturas `arm64-v8a`/`x86_64` y checksum SHA-256.
-- `releases/desktop/`: Binarios para Linux (`veyra-v1.0.3-linux-x64.tar.gz`), Windows (`Veyra-Setup-1.0.3.exe`, `veyramusic.exe`, `veyra-v1.0.3-windows-x64.zip`) y macOS.
-- `releases/tv/`: Binarios y manifiestos para Android TV / Leanback (D-Pad navigation).
+- `releases/mobile/`: Especificaciones del APK de producción y checksum SHA-256.
+- `releases/desktop/`: Binarios para Linux, Windows y macOS (pausados temporalmente mientras se prioriza móvil).
+- `releases/tv/`: Binarios y manifiestos para Android TV / Leanback (en etapa experimental).
 
 > [!NOTE]
-> **Estado de la sesión:** Todo el trabajo permanece 100% en local para revisión y pruebas del usuario con el instalador EXE (`Veyra-Setup-1.0.3.exe`). Pendiente cuando el usuario lo indique: revisión/depuración de releases antiguos y sincronización con el repositorio remoto.
+> **Estado actual para migración de máquina:** Todo el código, pruebas, `v1.0.5-mobile`, `website/` y el keep-alive 24h de Supabase ya están sincronizados en `origin/main` (`DEV-AKASHI/VEYRA-MUSIC`). Al mover la carpeta a la nueva máquina, actualizar `sdk.dir` en `mobile/android/local.properties` y conservar `.env`, `veyra-recap-design-preview.html` y `.agents/`.
