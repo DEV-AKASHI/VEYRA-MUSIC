@@ -12,7 +12,7 @@
   const CACHE_TTL_MS = 15 * 60 * 1000;
   const IS_LOCAL_PREVIEW = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
 
-  const FALLBACK_VERSION = 'v1.0.5';
+  const FALLBACK_VERSION = 'v1.0.6';
   const TV_EXPERIMENTAL_VERSION = 'v1.0.3';
 
   const PLATFORM_STATES = {
@@ -23,16 +23,16 @@
   };
 
   let DOWNLOAD_URLS = {
-    mobile: IS_LOCAL_PREVIEW ? 'downloads/Veyra-Music-Android-1.0.5-mobile.apk' : 'https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.5-mobile/veyramusic.apk',
+    mobile: IS_LOCAL_PREVIEW ? 'downloads/Veyra-Music-Android-1.0.6-mobile.apk' : 'https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/v1.0.6-mobile/veyramusic.apk',
     tv: `https://github.com/DEV-AKASHI/VEYRA-MUSIC/releases/download/${TV_EXPERIMENTAL_VERSION}/veyramusic.apk`,
     linux: null,
     windows: null
   };
 
   const OFFICIAL_HASHES = {
-    'e4265ab6f02089aeb109bc11b91365d784626852fc7f6b6d93ee47f8f54e0cc1': {
-      file: 'veyramusic-1.0.5.apk',
-      platform: 'Android Móvil (Nueva Versión v1.0.5)',
+    'c360480acd6df5515914bcb7d5b989a5ce25f30e89096e671b883b3cc4d125f3': {
+      file: 'veyramusic-1.0.6.apk',
+      platform: 'Android Móvil (Nueva Versión v1.0.6)',
       size: '~162.6 MB'
     },
     '034b197254d114191e95e1fe55f1d452ee216629ee6bd49556157cf67085f999': {
@@ -126,7 +126,7 @@
 
     if (/android/.test(ua)) return 'mobile';
 
-    const desktopRedirectMeta = 'Linux y Windows pausados temporalmente • Usa Android Móvil v1.0.5';
+    const desktopRedirectMeta = 'Linux y Windows pausados temporalmente • Usa Android Móvil v1.0.6';
     return {
       isDesktopPaused: /win|mac|linux/.test(ua),
       meta: desktopRedirectMeta
@@ -168,7 +168,7 @@
     if (archEl) archEl.textContent = `APK · ${FALLBACK_VERSION}`;
     if (btnEl) {
       btnEl.href = DOWNLOAD_URLS.mobile;
-      btnEl.setAttribute('download', 'Veyra-Music-Android-1.0.5-mobile.apk');
+      btnEl.setAttribute('download', 'Veyra-Music-Android-1.0.6-mobile.apk');
     }
     if (btnLabelEl) btnLabelEl.textContent = `Descargar Nueva Versión Móvil (${FALLBACK_VERSION})`;
     if (metaEl) {
@@ -347,7 +347,7 @@
     function openModal(trigger) {
       lastTriggerButton = trigger || document.activeElement;
       const qrTarget = IS_LOCAL_PREVIEW
-        ? `${window.location.origin}/downloads/Veyra-Music-Android-1.0.5-mobile.apk`
+        ? `${window.location.origin}/downloads/Veyra-Music-Android-1.0.6-mobile.apk`
         : DOWNLOAD_URLS.mobile;
       drawQrCanvas('qr-code-canvas', qrTarget);
       if (urlHint) urlHint.textContent = qrTarget;
@@ -590,7 +590,7 @@
 
       const label = dlBtn.id === 'tv-download-btn'
         ? 'Descargando Smart TV Experimental (.apk)...'
-        : `Preparando ${dlBtn.getAttribute('download') || 'Veyra Móvil v1.0.5'}...`;
+        : `Preparando ${dlBtn.getAttribute('download') || 'Veyra Móvil v1.0.6'}...`;
       showToast(label);
     });
   }
@@ -606,9 +606,9 @@
             <span class="history-tag">${FALLBACK_VERSION} • Android Móvil (Nueva Versión)</span>
             <span class="history-date">Estado: Disponible</span>
           </div>
-          <div class="history-notes">• Estreno de doble interfaz: Liquid Aurora y Cyberpunk UI.
-• Espectro PCM de 12 bandas en tiempo real + Aura Sync RGB rítmico.
-• Motor EQ de 10 bandas, Crossfade WSOLA, Crossfeed y limitador.</div>
+          <div class="history-notes">• Estabilidad total de reproducción móvil en segundo plano (anti-cierre de WebViews, recuperación automática de red y salto seguro al siguiente tema).
+• Crossfade, caché anti-corrupción y Autoplay blindados + guardado atómico de descargas.
+• Motor Acústico Veyra Pro: PEQ Pro, 32 perfiles AutoEQ, Convolver FIR (.wav/.irs) y ReplayGain -14 LUFS.</div>
         </div>
         <div class="history-entry">
           <div class="history-entry-header">
