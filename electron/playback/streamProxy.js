@@ -157,6 +157,20 @@ export function proxyResponseHeaders(upstream, contentType, totalLength, wantsRa
   return headers;
 }
 
+function waitForDrain(stream) {
+  return new Promise((resolve) => {
+    const done = () => {
+      stream.off?.('drain', done);
+      stream.off?.('close', done);
+      stream.off?.('error', done);
+      resolve();
+    };
+    stream.once('drain', done);
+    stream.once?.('close', done);
+    stream.once?.('error', done);
+  });
+}
+
 export async function pipeWebBody(body, res, options = {}) {
   if (!body) {
     if (options.end !== false) res.end();
@@ -164,15 +178,20 @@ export async function pipeWebBody(body, res, options = {}) {
   }
 
   const reader = body.getReader();
+  let complete = false;
   try {
     while (!res.destroyed) {
       const chunk = await reader.read();
-      if (chunk.done) break;
+      if (chunk.done) {
+        complete = true;
+        break;
+      }
       if (chunk.value?.byteLength && !res.write(chunk.value)) {
-        await new Promise((resolve) => res.once('drain', resolve));
+        await waitForDrain(res);
       }
     }
   } finally {
+    if (!complete) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 
@@ -203,7 +222,11 @@ export async function validateUpstreamStreamUrl(url, {
 
   for (const rangeHeader of playbackProbeRanges) {
     const request = upstreamStreamRequest(url, { fallbackUserAgent, rangeHeader });
-    const response = await fetchImpl(request.url, { headers: request.headers });
+    const fetchOptions = { headers: request.headers };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      fetchOptions.signal = AbortSignal.timeout(15_000);
+    }
+    const response = await fetchImpl(request.url, fetchOptions);
 
     if (response.status === 416) return sawReadableProbe;
     if (!response.ok && response.status !== 206) return false;

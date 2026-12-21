@@ -70,10 +70,10 @@ export default {
         />
         <a
           class="about-dialog__website"
-          href="https://github.com/SCARLXRD-1/VEYRA-MUSIC"
+          href="https://github.com/DEV-AKASHI/VEYRA-MUSIC"
           target="_blank"
           rel="noopener noreferrer"
-        >github.com/SCARLXRD-1/VEYRA-MUSIC</a>
+        >github.com/DEV-AKASHI/VEYRA-MUSIC</a>
         <div class="about-dialog__upstream">
           <span>Fork de</span>
           <a

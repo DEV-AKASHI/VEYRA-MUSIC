@@ -138,6 +138,11 @@ export function createAudioAnalyzer(options = {}) {
     const AudioContextClass = globalThis.window?.AudioContext || globalThis.window?.webkitAudioContext;
     if (!AudioContextClass) return null;
     context = new AudioContextClass();
+    context.addEventListener?.('statechange', () => {
+      if (context && context.state === 'interrupted') {
+        context.resume?.().catch(() => {});
+      }
+    });
     return context;
   }
 

@@ -104,10 +104,10 @@ export function installSystemMediaActions(ctx) {
         ctx.seek(0);
         break;
       case 'previous':
-        if (ctx.activeTrack.value && !ctx.buffering.value) ctx.playPrevious();
+        if (ctx.activeTrack.value) ctx.playPrevious();
         break;
       case 'next':
-        if ((ctx.queue.value.length || ctx.repeatMode.value !== 'off') && !ctx.buffering.value) {
+        if (ctx.queue.value.length || ctx.repeatMode.value !== 'off') {
           ctx.playNext({ skipRepeatOne: true });
         }
         break;

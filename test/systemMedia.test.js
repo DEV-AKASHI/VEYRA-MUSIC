@@ -82,10 +82,13 @@ async function withPlatform(platform, run) {
   }
 }
 
+const FAKE_WINDOW = { getNativeWindowHandle: () => Buffer.alloc(8, 7) };
+
 test('state reaches the addon and the controls are constructed once', async () => {
   const addon = fakeAddon();
   const service = createSystemMediaService({
     emitCommand: () => {},
+    getWindow: () => FAKE_WINDOW,
     loadNativeMedia: addon.load
   });
 
@@ -103,6 +106,7 @@ test('commands are flattened to the { type, value } shape the renderer switches 
   const received = [];
   const service = createSystemMediaService({
     emitCommand: (command) => received.push(command),
+    getWindow: () => FAKE_WINDOW,
     loadNativeMedia: addon.load
   });
 
@@ -124,6 +128,7 @@ test('falsy command values survive the flattening', async () => {
   const received = [];
   const service = createSystemMediaService({
     emitCommand: (command) => received.push(command),
+    getWindow: () => FAKE_WINDOW,
     loadNativeMedia: addon.load
   });
 
@@ -190,6 +195,7 @@ test('stop releases the controls and is safe to call twice', async () => {
   const addon = fakeAddon();
   const service = createSystemMediaService({
     emitCommand: () => {},
+    getWindow: () => FAKE_WINDOW,
     loadNativeMedia: addon.load
   });
 

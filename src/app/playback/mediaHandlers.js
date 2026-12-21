@@ -199,6 +199,7 @@ export function installMediaHandlers(ctx) {
 
   ctx.onAudioPlay = function onAudioPlay(event) {
     if (!ctx.isCurrentAudioEvent(event)) return;
+    ctx.consecutiveErrorSkips = 0;
     ctx.isPlaying.value = true;
     if (ctx.activeTrackIsVideo.value && ctx.videoAudioRef.value?.src && ctx.videoAudioRef.value.paused) {
       ctx.syncVideoCompanionAudio();
@@ -212,10 +213,12 @@ export function installMediaHandlers(ctx) {
   ctx.onAudioPause = function onAudioPause(event) {
     if (!ctx.isCurrentAudioEvent(event)) return;
     if (ctx.autoCrossfade?.isActive?.() || ctx.wsolaCrossfade?.isActive?.()) {
-      // A transition pauses the outgoing element itself at the handoff, so the
-      // reason distinguishes the element running out of media from a genuine
-      // pause arriving mid-overlap.
-      ctx.cancelActiveCrossfade?.(event?.target?.ended ? 'audio-pause-ended' : 'audio-pause-event');
+      // When the outgoing deck hits natural EOF right before promoteTimer fires,
+      // HTML5 emits `pause` (with ended === true) before `ended`. Keep the
+      // active crossfade alive so the incoming deck completes promotion instead
+      // of cancelling both decks into silence.
+      if (event?.target?.ended) return;
+      ctx.cancelActiveCrossfade?.('audio-pause-event');
     }
     ctx.clearPlaybackStallRecovery();
     ctx.reportYouTubeHistoryProgress?.({ force: true });

@@ -47,10 +47,11 @@ const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
 const DEFAULT_ARTIST_PACK_INDEX_URL = 'https://artist-packs.sfg545.dev/v1/index.json';
 const { UPDATES } = IPC_CHANNELS;
 const ARTIST_PACK_MAX_BYTES = 50 * 1024 * 1024;
-const GITHUB_OWNER = 'SCARLXRD-1';
+const GITHUB_OWNER = 'DEV-AKASHI';
 const GITHUB_REPO = 'VEYRA-MUSIC';
 const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=20`;
+const UP_TO_DATE_MESSAGE = 'Veyra Music is up to date.';
 const UPDATE_CHANNELS = ['stable', 'beta'];
 const DEFAULT_UPDATE_CHANNEL = 'beta';
 

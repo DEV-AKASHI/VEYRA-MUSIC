@@ -288,8 +288,8 @@ export function createAutoCrossfade({ analyzer, settings = {} } = {}) {
               toAudio.currentTime = incomingCueTime;
               analyzer?.setMixVolume?.(fromAudio, 0);
               analyzer?.setMixVolume?.(toAudio, 1);
-              fromAudio.pause();
               promote();
+              fromAudio.pause();
             } catch (error) {
               promotionError = error;
             }

@@ -634,7 +634,17 @@ function defaultSongCacheDirectory() {
 }
 
 function onceDrain(stream) {
-  return new Promise((resolve) => stream.once('drain', resolve));
+  return new Promise((resolve) => {
+    const done = () => {
+      stream.off?.('drain', done);
+      stream.off?.('close', done);
+      stream.off?.('error', done);
+      resolve();
+    };
+    stream.once('drain', done);
+    stream.once?.('close', done);
+    stream.once?.('error', done);
+  });
 }
 
 async function pipeResponseBody(body, res, onChunk) {

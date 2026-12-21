@@ -34,7 +34,7 @@ env:
   FLATPAK_RUNTIME: "50"
   npm_config_audit: "false"
   npm_config_fund: "false"
-  ORCHARD_UPDATE_URL: https://raw.githubusercontent.com/SCARLXRD-1/VEYRA-MUSIC/main/website/
+  ORCHARD_UPDATE_URL: https://raw.githubusercontent.com/DEV-AKASHI/VEYRA-MUSIC/main/website/
 
 jobs:
   prepare:

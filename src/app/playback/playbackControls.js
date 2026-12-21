@@ -214,7 +214,7 @@ export function installPlaybackControls(ctx) {
     const remaining = expected - stoppedAt;
     if (!track?.id || expected < 45 || remaining <= Math.max(12, expected * 0.08)) return false;
 
-    ctx.autoCrossfade.cancel();
+    ctx.cancelActiveCrossfade?.('premature-end');
     if (!track.streamRefreshTried) {
       return Boolean(ctx.retryAudioStream(track, { refreshStream: true, resumeAt: stoppedAt }));
     }
@@ -223,6 +223,10 @@ export function installPlaybackControls(ctx) {
     }
     ctx.isPlaying.value = false;
     ctx.playbackError.value = `Playback stopped early at ${Math.round(stoppedAt)} seconds.`;
+    if (!ctx.networkOffline?.value && ctx.queue.value.length && (ctx.consecutiveErrorSkips || 0) < 3) {
+      ctx.consecutiveErrorSkips = (ctx.consecutiveErrorSkips || 0) + 1;
+      void ctx.playNext?.({ fromEnded: true });
+    }
     return true;
   };
 
@@ -498,6 +502,7 @@ export function installPlaybackControls(ctx) {
     }
 
     let skippedOfflineDownload = false;
+    let consecutiveResolveSkips = 0;
     while (next) {
       let resolved = ctx.preloadedTrackMatches(next) ? ctx.nextTrackPreload.value?.resolved : null;
       if (!resolved) {
@@ -508,9 +513,18 @@ export function installPlaybackControls(ctx) {
             ctx.networkOffline?.value &&
             (next.downloaded || ctx.isTrackDownloaded?.(next))
           );
-          if (!isUnavailableTrackError(error) && !failedOfflineDownload) {
+          const canSkipTransient = Boolean(
+            options.fromEnded &&
+            !ctx.networkOffline?.value &&
+            remainingQueue.length > 0 &&
+            consecutiveResolveSkips < 3
+          );
+          if (!isUnavailableTrackError(error) && !failedOfflineDownload && !canSkipTransient) {
             ctx.playbackError.value = error.message;
             return;
+          }
+          if (canSkipTransient && !isUnavailableTrackError(error) && !failedOfflineDownload) {
+            consecutiveResolveSkips += 1;
           }
           skippedOfflineDownload ||= failedOfflineDownload;
           ctx.removeUnavailableQueueTrack?.(next);

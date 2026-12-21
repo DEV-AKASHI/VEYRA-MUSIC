@@ -14,15 +14,17 @@
  */
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 
 import { isDevelopmentBuild } from '../electron/main/buildMode.js';
 
 test('Orchard Packages installations are release builds when Electron reports them as unpackaged', () => {
+  const expectedMarker = path.join('/installed/orchard', '.orchard-package.json');
   const development = isDevelopmentBuild({
     app: { isPackaged: false, getAppPath: () => '/installed/orchard' },
     isDev: false,
-    pathExists: (candidate) => candidate === '/installed/orchard/.orchard-package.json'
+    pathExists: (candidate) => candidate === expectedMarker
   });
 
   assert.equal(development, false);

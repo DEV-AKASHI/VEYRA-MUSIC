@@ -114,7 +114,7 @@ const sessionState = createSessionStateStore({
 });
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-if (process.platform === 'linux') {
+if (process.platform === 'linux' || process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
 }
 
@@ -461,6 +461,7 @@ async function createMainWindow() {
     backgroundColor: '#111111',
     icon: appIconPath,
     webPreferences: {
+      backgroundThrottling: false,
       contextIsolation: true,
       devTools: allowDevTools,
       nodeIntegration: false,
@@ -509,6 +510,7 @@ async function createWelcomeWindow() {
     backgroundColor: '#080a08',
     icon: appIconPath,
     webPreferences: {
+      backgroundThrottling: false,
       contextIsolation: true,
       devTools: allowDevTools,
       nodeIntegration: false,

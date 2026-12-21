@@ -647,8 +647,8 @@ export function createWsolaCrossfade({
       schedule(Math.max(now, swapAt), () => {
         if (state.promoted) return;
         state.promoted = true;
-        fromAudio.pause();
         onPromote?.();
+        fromAudio.pause();
       });
       // Hand back to the element as the buffer's last samples play out, with
       // the same complementary pair of fades used at the start. Both carry the

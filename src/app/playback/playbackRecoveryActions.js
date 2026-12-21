@@ -134,6 +134,10 @@ export function installPlaybackRecoveryActions(ctx) {
     ctx.buffering.value = false;
     ctx.isPlaying.value = false;
     ctx.playbackError.value = t('ui.feedback.playbackStalled');
+    if (!ctx.networkOffline?.value && ctx.queue?.value?.length && (ctx.consecutiveErrorSkips || 0) < 3) {
+      ctx.consecutiveErrorSkips = (ctx.consecutiveErrorSkips || 0) + 1;
+      void ctx.playNext?.({ fromEnded: true });
+    }
   };
 
   ctx.onAudioError = async function onAudioError(event) {
@@ -176,5 +180,9 @@ export function installPlaybackRecoveryActions(ctx) {
     const details = [formatDetail, streamDetail].filter(Boolean).join('. ');
     ctx.playbackError.value = details ? `${baseMessage}. ${details}` : baseMessage;
     ctx.clearMediaElement(media);
+    if (!ctx.networkOffline?.value && ctx.queue?.value?.length && (ctx.consecutiveErrorSkips || 0) < 3) {
+      ctx.consecutiveErrorSkips = (ctx.consecutiveErrorSkips || 0) + 1;
+      void ctx.playNext?.({ fromEnded: true });
+    }
   };
 }
