@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sfg.veyra.mobile.ui.tv.LocalIsTv
+import dev.sfg.veyra.mobile.ui.tv.tvFocusable
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import dev.sfg.veyra.mobile.auth.AuthState
 import dev.sfg.veyra.mobile.download.DownloadItem
@@ -704,11 +708,17 @@ private fun FoldableFullBleedHero(
             else -> ""
         }
 
+    val isTv = LocalIsTv.current
+    val heroScope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxWidth().height(410.dp)) {
-        // 1. Full-bleed background pager
+        // 1. Full-bleed background pager (on TV, keep background non-focusable so D-Pad lands cleanly on hero controls)
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             val item = items[page]
-            Box(modifier = Modifier.fillMaxSize().clickable { onClick(item) }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isTv) Modifier else Modifier.clickable { onClick(item) }),
+            ) {
                 RemoteArtwork(
                     url = item.artworkUrl,
                     description = item.title,
@@ -781,11 +791,13 @@ private fun FoldableFullBleedHero(
                     ) {
                         // Frosted Search Pill
                         Surface(
-                            onClick = onSearch,
                             color = Color.Black.copy(alpha = 0.40f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                             shape = CircleShape,
-                            modifier = Modifier.width(220.dp).height(40.dp),
+                            modifier = Modifier
+                                .width(220.dp)
+                                .height(40.dp)
+                                .tvFocusable(shape = CircleShape, scale = 1.05f, onClick = onSearch),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -810,11 +822,12 @@ private fun FoldableFullBleedHero(
 
                         // User Avatar
                         Surface(
-                            onClick = onProfile,
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.40f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .tvFocusable(shape = CircleShape, scale = 1.10f, onClick = onProfile),
                         ) {
                             if (avatarUrl.isNotBlank()) {
                                 ArtworkTile(
@@ -843,14 +856,19 @@ private fun FoldableFullBleedHero(
                     items(categories) { category ->
                         val isSelected = selectedCategory == category
                         Surface(
-                            onClick = { onSelectCategory(category) },
                             shape = CircleShape,
                             color =
                                 if (isSelected) Color.White else Color.Black.copy(alpha = 0.40f),
                             border =
                                 if (isSelected) null
                                 else BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    scale = 1.06f,
+                                    onClick = { onSelectCategory(category) },
+                                ),
                         ) {
                             Box(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -939,11 +957,16 @@ private fun FoldableFullBleedHero(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Surface(
-                            onClick = { onPlay(currentItem) },
                             shape = CircleShape,
                             color = Color.White,
                             shadowElevation = 6.dp,
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    scale = 1.06f,
+                                    onClick = { onPlay(currentItem) },
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 22.dp),
@@ -970,11 +993,16 @@ private fun FoldableFullBleedHero(
 
                         // Secondary Details Button
                         Surface(
-                            onClick = { onClick(currentItem) },
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.40f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    scale = 1.06f,
+                                    onClick = { onClick(currentItem) },
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 18.dp),
@@ -1010,8 +1038,21 @@ private fun FoldableFullBleedHero(
                                 val isSelected = pagerState.currentPage == idx
                                 Box(
                                     modifier =
-                                        Modifier.height(5.dp)
-                                            .width(if (isSelected) 18.dp else 5.dp)
+                                        Modifier.height(if (isTv) 12.dp else 5.dp)
+                                            .width(if (isSelected) 22.dp else if (isTv) 12.dp else 5.dp)
+                                            .then(
+                                                if (isTv) {
+                                                    Modifier.tvFocusable(
+                                                        shape = CircleShape,
+                                                        scale = 1.2f,
+                                                        onClick = {
+                                                            heroScope.launch { pagerState.animateScrollToPage(idx) }
+                                                        },
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .clip(CircleShape)
                                             .background(
                                                 if (isSelected) Color.White
@@ -1086,10 +1127,12 @@ private fun FoldableMasthead(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
-                    onClick = onSearch,
                     color = CanopyColors.Surface,
                     shape = CircleShape,
-                    modifier = Modifier.width(260.dp).height(44.dp),
+                    modifier = Modifier
+                        .width(260.dp)
+                        .height(44.dp)
+                        .tvFocusable(shape = CircleShape, scale = 1.05f, onClick = onSearch),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -1112,10 +1155,11 @@ private fun FoldableMasthead(
                 }
 
                 Surface(
-                    onClick = onProfile,
                     shape = CircleShape,
                     color = CanopyColors.Surface,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .tvFocusable(shape = CircleShape, scale = 1.10f, onClick = onProfile),
                 ) {
                     if (avatarUrl.isNotBlank()) {
                         ArtworkTile(
@@ -1144,11 +1188,16 @@ private fun FoldableMasthead(
                 items(categories) { category ->
                     val isSelected = selectedCategory == category
                     Surface(
-                        onClick = { onSelectCategory(category) },
                         shape = CircleShape,
                         color = if (isSelected) Color.White else CanopyColors.Surface,
                         border = if (isSelected) null else BorderStroke(1.dp, CanopyColors.Rule),
-                        modifier = Modifier.height(34.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .tvFocusable(
+                                shape = CircleShape,
+                                scale = 1.06f,
+                                onClick = { onSelectCategory(category) },
+                            ),
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -1190,8 +1239,7 @@ private fun FoldableSectionHeader(title: String, onSeeAll: () -> Unit) {
         )
         Row(
             modifier =
-                Modifier.clip(CircleShape)
-                    .clickable(onClick = onSeeAll)
+                Modifier.tvFocusable(shape = CircleShape, scale = 1.08f, onClick = onSeeAll)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

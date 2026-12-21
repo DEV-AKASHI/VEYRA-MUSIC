@@ -23,6 +23,7 @@
 
 package dev.sfg.veyra.mobile.app
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +95,7 @@ fun NowPlayingOverlay(
 
     val liked = library.likedTracks.any { it.id == currentTrack.id }
 
-    Box(modifier = modifier.semantics { isTraversalGroup = true }) {
+    Box(modifier = modifier.focusGroup().semantics { isTraversalGroup = true }) {
         NowPlayingScreen(
             modifier = Modifier,
             collapseBounds = collapseBounds,

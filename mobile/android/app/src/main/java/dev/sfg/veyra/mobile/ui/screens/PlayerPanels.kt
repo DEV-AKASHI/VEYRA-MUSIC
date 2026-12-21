@@ -103,6 +103,7 @@ fun PlayerControlStack(
     onSleepTimer: () -> Unit = {},
     onAudioDeck: () -> Unit = {},
     audioDeckActive: Boolean = false,
+    playFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     PlayerScrubber(
         playback = playback,
@@ -124,6 +125,7 @@ fun PlayerControlStack(
         onNext = onNext,
         onShuffle = onShuffle,
         onRepeat = onRepeat,
+        playFocusRequester = playFocusRequester,
     )
     Spacer(Modifier.height(18.dp))
     DeviceVolumeSlider(

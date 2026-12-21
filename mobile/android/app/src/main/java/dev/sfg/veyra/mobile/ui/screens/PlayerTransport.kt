@@ -83,6 +83,8 @@ import dev.sfg.veyra.mobile.ui.theme.legibleOnDarkChrome
 import dev.sfg.veyra.mobile.ui.tv.tvFocusable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 
 /**
  * Ergonomic transport controls row providing direct access to Previous,
@@ -101,6 +103,7 @@ fun PlayerTransportControls(
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
     modifier: Modifier = Modifier,
+    playFocusRequester: FocusRequester? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val isCyberpunk = LocalCyberpunkTheme.current
@@ -160,11 +163,7 @@ fun PlayerTransportControls(
                     .size(44.dp)
                     .clip(controlShape)
                     .background(transportDiscGradient)
-                    .border(if (isCyberpunk) 0.dp else 1.dp, transportDiscBorder, controlShape)
-                    .tactilePress(onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onPrevious()
-                    }),
+                    .border(if (isCyberpunk) 0.dp else 1.dp, transportDiscBorder, controlShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -181,6 +180,7 @@ fun PlayerTransportControls(
             isPlaying = isPlaying,
             isBuffering = status == PlaybackStatus.BUFFERING || status == PlaybackStatus.LOADING,
             isCyberpunk = isCyberpunk,
+            focusRequester = playFocusRequester,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onToggle()
@@ -205,11 +205,7 @@ fun PlayerTransportControls(
                     .size(44.dp)
                     .clip(controlShape)
                     .background(transportDiscGradient)
-                    .border(if (isCyberpunk) 0.dp else 1.dp, transportDiscBorder, controlShape)
-                    .tactilePress(onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onNext()
-                    }),
+                    .border(if (isCyberpunk) 0.dp else 1.dp, transportDiscBorder, controlShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -241,15 +237,18 @@ private fun HeroPlayButton(
     isPlaying: Boolean,
     isBuffering: Boolean,
     isCyberpunk: Boolean,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val reduceMotion = LocalReducedMotion.current
+    val requesterMod = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
     if (isCyberpunk) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(80.dp)
                 .padding(end = 4.dp, bottom = 4.dp)
+                .then(requesterMod)
                 .tvFocusable(shape = VeyraCyber.shape, scale = 1.06f, onClick = onClick),
         ) {
             Box(
@@ -263,8 +262,7 @@ private fun HeroPlayButton(
                     .size(68.dp)
                     .clip(VeyraCyber.shape)
                     .background(VeyraCyber.acidYellow)
-                    .border(VeyraCyber.borderWidth, VeyraCyber.ink, VeyraCyber.shape)
-                    .tactilePress(onClick = onClick),
+                    .border(VeyraCyber.borderWidth, VeyraCyber.ink, VeyraCyber.shape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isBuffering) {
@@ -352,6 +350,7 @@ private fun HeroPlayButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(84.dp)
+            .then(requesterMod)
             .tvFocusable(shape = CircleShape, scale = 1.08f, onClick = onClick),
     ) {
         if (isPlaying && !reduceMotion) {
@@ -438,8 +437,7 @@ private fun HeroPlayButton(
                         ),
                     ),
                     CircleShape,
-                )
-                .tactilePress(onClick = onClick),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (isBuffering) {
@@ -497,7 +495,12 @@ private fun TransportToggleOption(
         Box(
             modifier = Modifier
                 .size(VeyraSize.touchTarget)
-                .tvFocusable(shape = optionShape, scale = 1.15f, onClick = if (enabled) onClick else null)
+                .tvFocusable(
+                    shape = optionShape,
+                    scale = 1.15f,
+                    enabled = enabled,
+                    onClick = if (enabled) onClick else null,
+                )
                 .clip(optionShape)
                 .background(if (isCyberpunk) VeyraCyber.surface else Color(0xFF080C14))
                 .border(
@@ -562,8 +565,7 @@ private fun TransportToggleOption(
                     .size(34.dp)
                     .clip(optionShape)
                     .background(discGradient)
-                    .then(if (isCyberpunk) Modifier else Modifier.border(1.dp, discBorder, optionShape))
-                    .tactilePress(enabled = enabled, onClick = onClick),
+                    .then(if (isCyberpunk) Modifier else Modifier.border(1.dp, discBorder, optionShape)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

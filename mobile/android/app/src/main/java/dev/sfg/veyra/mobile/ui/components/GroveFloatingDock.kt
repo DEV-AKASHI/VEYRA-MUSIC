@@ -45,6 +45,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import dev.sfg.veyra.mobile.ui.tv.tvFocusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -285,10 +286,19 @@ fun GroveFloatingDock(
                     role = Role.Button
                     contentDescription = dockDescription
                 }
-                .clickable(onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                })
+                .then(
+                    if (dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current) {
+                        Modifier.tvFocusable(shape = LiquidDockShape, scale = 1.02f, onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        })
+                    } else {
+                        Modifier.clickable(onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        })
+                    }
+                )
         ) {
             Box(
                 modifier = Modifier
@@ -306,10 +316,6 @@ fun GroveFloatingDock(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(LiquidCoverShape)
-                            .clickable(onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onClick()
-                            })
                             .background(Color.White.copy(alpha = 0.10f))
                             .border(
                                 1.5.dp,
@@ -358,12 +364,7 @@ fun GroveFloatingDock(
                         modifier = Modifier.weight(1f),
                     ) { (title, artist) ->
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onClick()
-                                })
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (playback.isPlaying) {

@@ -126,7 +126,16 @@ fun TabletPlayerBody(
     onAutoplayEnabled: ((Boolean) -> Unit)? = null,
     smartCrossfade: Boolean = false,
     onBestMixUpcoming: ((onProgress: (String) -> Unit, onComplete: () -> Unit) -> Unit)? = null,
+    onAudioDeck: () -> Unit = {},
+    audioDeckActive: Boolean = false,
 ) {
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
+    val playFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(isTv) {
+        if (isTv) {
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         PlayerTopHandle(onDismiss = onBack, modifier = dragHandle)
         val activeProgress = mixProgress ?: dev.sfg.veyra.mobile.ui.components.transitionProgress(playback, transition)
@@ -290,6 +299,9 @@ fun TabletPlayerBody(
                     onQueue = onQueuePanel,
                     sleepTimerActive = sleepTimerRemainingSeconds > 0 || sleepTimerEndOfTrack,
                     onSleepTimer = onSleepTimer,
+                    onAudioDeck = onAudioDeck,
+                    audioDeckActive = audioDeckActive,
+                    playFocusRequester = playFocusRequester,
                 )
             }
         }

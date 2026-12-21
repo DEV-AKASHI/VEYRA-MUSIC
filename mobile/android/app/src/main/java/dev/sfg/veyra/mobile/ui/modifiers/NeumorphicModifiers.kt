@@ -25,8 +25,10 @@ package dev.sfg.veyra.mobile.ui.modifiers
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sfg.veyra.mobile.ui.theme.CanopyColors
+import dev.sfg.veyra.mobile.ui.tv.LocalIsTv
 
 /**
  * Modificadores neumórficos táctiles para Veyra Music Mobile.
@@ -131,18 +134,26 @@ fun Modifier.chiseledSlot(
     }
 
 /**
- * Microinteracción táctil con compresión elástica y vibración háptica al pulsar.
+ * Microinteracción táctil con compresión elástica, anillo de foco en TV y vibración háptica al pulsar.
  */
 @Composable
 fun Modifier.tactilePress(
     onClick: () -> Unit,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     scaleDown: Float = 0.95f,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    focusShape: Shape = RoundedCornerShape(14.dp),
 ): Modifier {
+    val isTv = LocalIsTv.current
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val targetScale = when {
+        isPressed -> scaleDown
+        isTv && isFocused -> 1.08f
+        else -> 1f
+    }
     val animatedScale by animateFloatAsState(
-        targetValue = if (isPressed) scaleDown else 1f,
+        targetValue = targetScale,
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 600f),
         label = "tactilePressScale"
     )
@@ -150,6 +161,13 @@ fun Modifier.tactilePress(
 
     return this
         .scale(animatedScale)
+        .then(
+            if (isTv && isFocused) {
+                Modifier.border(2.dp, CanopyColors.SecondaryAccent, focusShape)
+            } else {
+                Modifier
+            }
+        )
         .clickable(
             interactionSource = interactionSource,
             indication = null,

@@ -26,6 +26,7 @@ package dev.sfg.veyra.mobile.app
 import android.content.Context
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -213,10 +215,17 @@ fun VeyraApp(viewModel: VeyraViewModel) {
                 Modifier.padding(padding)
             }
 
+            val nowPlayingVisible = playerOpen && playerPlayback.currentTrack != null
+
             // Everything the chrome floats over is recorded here, and only here. A pane cannot
             // blur a recording it is itself part of, which is why the pill and the bar were
             // lifted out of this box and into the overlay below.
-            Box(Modifier.fillMaxSize().glassSceneSource(glassScene)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .focusProperties { canFocus = !nowPlayingVisible }
+                    .glassSceneSource(glassScene),
+            ) {
                 ArtworkBackdrop(
                     palette = backdropPalette,
                     animated = settings.animatedBackground,
@@ -248,7 +257,7 @@ fun VeyraApp(viewModel: VeyraViewModel) {
                         .then(contentInset)
                 }
 
-                Box(contentModifier) {
+                Box(contentModifier.focusGroup()) {
                     OrchardNavigation(navController, viewModel, playback, targets, library, settings)
                 }
             }
@@ -256,6 +265,11 @@ fun VeyraApp(viewModel: VeyraViewModel) {
             Box(Modifier.fillMaxSize()) {
                 val isWideLayout = dev.sfg.veyra.mobile.ui.foldable.isFoldableOrWideLayout() || isTv
                 if (!chromeHidden) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .focusProperties { canFocus = !nowPlayingVisible },
+                    ) {
                     if (isWideLayout) {
                         dev.sfg.veyra.mobile.ui.foldable.VeyraNavigationRail(
                             currentRoute = route,
@@ -368,6 +382,7 @@ fun VeyraApp(viewModel: VeyraViewModel) {
                                 }
                             }
                         }
+                    }
                     }
                 }
 

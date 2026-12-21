@@ -729,10 +729,6 @@ fun <T> OrchardFilterChips(
             val haptics = LocalHapticFeedback.current
 
             Surface(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelect(option)
-                },
                 shape = CircleShape,
                 color = Color.Transparent,
                 border = if (isSelected) activeBorder else inactiveBorder,

@@ -666,6 +666,8 @@ fun NowPlayingScreen(
                     onAutoplayEnabled = onAutoplayEnabled,
                     smartCrossfade = smartCrossfade,
                     onBestMixUpcoming = onBestMixUpcoming,
+                    onAudioDeck = { showQuickAudioDeck = true },
+                    audioDeckActive = dspDeckActive,
                 )
                 return@Box
             }

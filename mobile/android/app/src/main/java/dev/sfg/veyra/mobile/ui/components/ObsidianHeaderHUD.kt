@@ -41,6 +41,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import dev.sfg.veyra.mobile.ui.tv.tvFocusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -277,10 +278,19 @@ fun ObsidianHeaderHUD(
                 role = Role.Button
                 contentDescription = hudDescription
             }
-            .clickable(onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }),
+            .then(
+                if (dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current) {
+                    Modifier.tvFocusable(shape = VeyraCyber.shape, scale = 1.02f, onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    })
+                } else {
+                    Modifier.clickable(onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    })
+                }
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -295,10 +305,6 @@ fun ObsidianHeaderHUD(
                     .clip(OledScreenShape)
                     .background(Color(0xFF05080F))
                     .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.14f), OledScreenShape)
-                    .clickable(onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClick()
-                    })
                     .onGloballyPositioned { onArtworkBounds?.invoke(it.boundsInRoot()) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {

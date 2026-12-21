@@ -281,8 +281,8 @@ fun VeyraIconButton(
             .then(surfaceModifier)
             .then(ringModifier)
             .clip(btnShape)
-            .then(interactionModifier)
             .onFocusChanged { focused = it.isFocused }
+            .then(interactionModifier)
             .semantics {
                 // Al cargar desaparece el Icon: el nodo debe seguir siendo
                 // identificable y anunciar su estado.
@@ -458,6 +458,7 @@ private fun VeyraButtonShell(
             .then(surfaceModifier)
             .border(ringWidth, ringColor, shape)
             .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -467,7 +468,6 @@ private fun VeyraButtonShell(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .onFocusChanged { focused = it.isFocused }
             .semantics {
                 if (loading && !loadingDescription.isNullOrBlank()) {
                     stateDescription = loadingDescription

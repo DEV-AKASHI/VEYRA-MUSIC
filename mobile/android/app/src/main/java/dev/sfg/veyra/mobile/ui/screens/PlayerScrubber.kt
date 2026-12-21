@@ -31,6 +31,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -135,7 +137,10 @@ fun PlayerScrubber(
     val interactionSource = remember { MutableInteractionSource() }
     val isUserDragging by interactionSource.collectIsDraggedAsState()
     val isUserPressed by interactionSource.collectIsPressedAsState()
+    val isUserFocused by interactionSource.collectIsFocusedAsState()
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
     val isInteracting = dragging || isUserDragging || isUserPressed
+    val isHighlighted = isInteracting || (isTv && isUserFocused)
 
     val currentPosition = if (isInteracting) {
         dragPosition
@@ -146,13 +151,13 @@ fun PlayerScrubber(
     val reduceMotion = LocalReducedMotion.current
     val isCyberpunk = LocalCyberpunkTheme.current
     val trackHeight by animateDpAsState(
-        targetValue = if (isInteracting) 8.dp else 4.dp,
+        targetValue = if (isHighlighted) 8.dp else 4.dp,
         animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "ScrubberTrackHeight",
     )
 
     val thumbVisibleSize by animateDpAsState(
-        targetValue = if (isInteracting) 14.dp else 0.dp,
+        targetValue = if (isHighlighted) 14.dp else 0.dp,
         animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "ScrubberThumbVisibleSize",
     )
@@ -237,6 +242,17 @@ fun PlayerScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
+                .then(
+                    if (isTv && isUserFocused) {
+                        Modifier.border(
+                            2.dp,
+                            dev.sfg.veyra.mobile.ui.theme.CanopyColors.SecondaryAccent,
+                            RoundedCornerShape(10.dp),
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .semantics {
                     contentDescription = scrubberDescription
                     progressBarRangeInfo = ProgressBarRangeInfo(
@@ -248,6 +264,26 @@ fun PlayerScrubber(
         ) {
             Slider(
                 value = currentPosition,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { keyEvent ->
+                    if (!isTv || keyEvent.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) {
+                        return@onPreviewKeyEvent false
+                    }
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            val target = (currentPosition.toLong() - 10_000L).coerceAtLeast(0L)
+                            onSeek(target)
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            val target = (currentPosition.toLong() + 10_000L).coerceAtMost(duration)
+                            onSeek(target)
+                            true
+                        }
+                        else -> false
+                    }
+                },
                 onValueChange = {
                     dragging = true
                     dragPosition = it
@@ -487,7 +523,6 @@ fun PlayerScrubber(
                     activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent,
                 ),
-                modifier = Modifier.fillMaxWidth(),
             )
         }
 

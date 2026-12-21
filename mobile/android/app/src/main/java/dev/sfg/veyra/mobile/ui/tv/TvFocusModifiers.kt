@@ -5,7 +5,6 @@
 
 package dev.sfg.veyra.mobile.ui.tv
 
-import android.view.KeyEvent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,7 +26,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,8 +34,11 @@ import dev.sfg.veyra.mobile.ui.theme.CanopyColors
 
 /**
  * Modificador universal para elementos navegables por D-Pad en Smart TV.
- * Proporciona escala reactiva, anillo Neumórfico de resplandor e intercepta
- * las pulsaciones del botón OK/Enter del control remoto.
+ *
+ * Usa un único objetivo de foco (`.clickable` cuando hay [onClick], o `.focusable` cuando no)
+ * para evitar paradas dobles/triples de D-Pad y activaciones accidentales en `ACTION_UP`.
+ * Si envuelve un descendiente interactivo (`Surface(onClick)` / `Button`), observa `hasFocus`
+ * para mantener visible el anillo de foco sin crear nodos redundantes.
  */
 fun Modifier.tvFocusable(
     shape: Shape = RoundedCornerShape(14.dp),
@@ -61,6 +62,7 @@ fun Modifier.tvFocusable(
 
     var isFocused by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
 
     val animScale by animateFloatAsState(
         targetValue = if (isFocused) scale else 1.0f,
@@ -91,37 +93,24 @@ fun Modifier.tvFocusable(
             }
         )
         .onFocusChanged { focusState ->
-            if (focusState.isFocused != isFocused) {
-                isFocused = focusState.isFocused
+            val nowFocused = focusState.isFocused || (onClick == null && focusState.hasFocus)
+            if (nowFocused != isFocused) {
+                isFocused = nowFocused
                 if (isFocused) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
         }
-        .onPreviewKeyEvent { keyEvent ->
-            if (enabled && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
-                when (keyEvent.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        onClick?.invoke()
-                        true
-                    }
-                    else -> false
-                }
-            } else {
-                false
-            }
-        }
-        .focusable(enabled = enabled)
         .then(
             if (onClick != null) {
                 Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = interactionSource,
                     indication = null,
                     enabled = enabled,
                     onClick = onClick,
                 )
+            } else if (enabled) {
+                Modifier.focusable(enabled = true, interactionSource = interactionSource)
             } else {
                 Modifier
             }
@@ -136,6 +125,18 @@ fun Modifier.tvNavRailFocusable(
     shape: Shape = RoundedCornerShape(16.dp),
     onClick: () -> Unit,
 ): Modifier = composed {
+    val isTv = LocalIsTv.current
+    val interactionSource = remember { MutableInteractionSource() }
+    if (!isTv) {
+        return@composed this
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+    }
+
     var isFocused by remember { mutableStateOf(false) }
 
     val animScale by animateFloatAsState(
@@ -157,24 +158,8 @@ fun Modifier.tvNavRailFocusable(
         .scale(animScale)
         .border(borderWidth, borderColor, shape)
         .onFocusChanged { isFocused = it.isFocused }
-        .onPreviewKeyEvent { keyEvent ->
-            if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
-                when (keyEvent.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        onClick()
-                        true
-                    }
-                    else -> false
-                }
-            } else {
-                false
-            }
-        }
-        .focusable()
         .clickable(
-            interactionSource = remember { MutableInteractionSource() },
+            interactionSource = interactionSource,
             indication = null,
             onClick = onClick,
         )

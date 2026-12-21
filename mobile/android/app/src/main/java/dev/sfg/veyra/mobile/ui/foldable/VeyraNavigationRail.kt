@@ -30,6 +30,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -152,9 +155,12 @@ fun VeyraNavigationRail(
     }
     val isTv = LocalIsTv.current
     val destinationFocusRequesters = remember { List(foldableDestinations.size) { FocusRequester() } }
-    LaunchedEffect(selectedIndex, isTv) {
-        if (isTv && selectedIndex != null) {
-            runCatching { destinationFocusRequesters[selectedIndex].requestFocus() }
+    var initialTvFocusApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv) {
+        if (isTv && !initialTvFocusApplied) {
+            initialTvFocusApplied = true
+            val initialIdx = (selectedIndex ?: lastKnownIndex).coerceIn(0, destinationFocusRequesters.lastIndex)
+            runCatching { destinationFocusRequesters[initialIdx].requestFocus() }
         }
     }
 
@@ -223,7 +229,16 @@ fun VeyraNavigationRail(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .then(
+                        if (isTv) {
+                            Modifier
+                                .focusRestorer(destinationFocusRequesters[lastKnownIndex.coerceIn(0, destinationFocusRequesters.lastIndex)])
+                                .focusGroup()
+                        } else {
+                            Modifier
+                        }
+                    ),
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

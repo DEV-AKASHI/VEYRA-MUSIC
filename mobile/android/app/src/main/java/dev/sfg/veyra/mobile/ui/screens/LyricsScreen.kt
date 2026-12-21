@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
@@ -160,9 +161,10 @@ internal fun LyricLines(
 
     val listState = rememberLazyListState()
     val dragging by listState.interactionSource.collectIsDraggedAsState()
+    var anyLineFocused by remember(lines) { mutableStateOf(false) }
     var browsing by remember(lines) { mutableStateOf(false) }
-    LaunchedEffect(dragging) {
-        if (dragging) browsing = true
+    LaunchedEffect(dragging, anyLineFocused) {
+        if (dragging || anyLineFocused) browsing = true
         else if (browsing) {
             delay(4_000)
             browsing = false
@@ -182,7 +184,10 @@ internal fun LyricLines(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().verticalEdgeFade(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onFocusChanged { anyLineFocused = it.hasFocus }
+                .verticalEdgeFade(),
             contentPadding = PaddingValues(
                 start = contentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
                 end = contentPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),

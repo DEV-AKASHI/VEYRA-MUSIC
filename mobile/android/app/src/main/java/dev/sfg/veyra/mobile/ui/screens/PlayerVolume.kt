@@ -26,6 +26,7 @@ package dev.sfg.veyra.mobile.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.sfg.veyra.connect.R
@@ -58,6 +60,7 @@ import dev.sfg.veyra.mobile.audio.rememberSystemVolume
 import dev.sfg.veyra.mobile.ui.components.LocalCyberpunkTheme
 import dev.sfg.veyra.mobile.ui.theme.VeyraCyber
 import dev.sfg.veyra.mobile.ui.theme.VeyraSize
+import dev.sfg.veyra.mobile.ui.tv.tvFocusable
 import kotlin.math.roundToInt
 
 /** Thickness of the volume track line. */
@@ -78,7 +81,10 @@ fun DeviceVolumeSlider(
     modifier: Modifier = Modifier,
 ) {
     val isCyberpunk = LocalCyberpunkTheme.current
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
     val systemVolume = rememberSystemVolume()
+    val sliderInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isSliderFocused by sliderInteractionSource.collectIsFocusedAsState()
     var draggingVolume by remember { mutableStateOf<Float?>(null) }
     val displayVolume = draggingVolume ?: if (isRemote) remoteVolume else systemVolume.volume.toFloat()
     val tint = if (isCyberpunk) {
@@ -99,9 +105,22 @@ fun DeviceVolumeSlider(
             modifier = Modifier
                 .size(VeyraSize.touchTarget)
                 .clip(CircleShape)
-                .clickable(enabled = enabled) {
-                    if (isRemote) onRemoteVolumeChange(0f) else systemVolume.mute()
-                },
+                .then(
+                    if (isTv) {
+                        Modifier.tvFocusable(
+                            shape = CircleShape,
+                            scale = 1.12f,
+                            enabled = enabled,
+                            onClick = {
+                                if (isRemote) onRemoteVolumeChange(0f) else systemVolume.mute()
+                            },
+                        )
+                    } else {
+                        Modifier.clickable(enabled = enabled) {
+                            if (isRemote) onRemoteVolumeChange(0f) else systemVolume.mute()
+                        }
+                    }
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -126,9 +145,20 @@ fun DeviceVolumeSlider(
             },
             valueRange = minVal..maxVal,
             enabled = enabled,
-            // The fill edge is the position indicator, so no separate thumb is drawn.
-            // Dragging anywhere along the track still works.
-            thumb = { Box(Modifier.size(0.dp)) },
+            interactionSource = sliderInteractionSource,
+            thumb = {
+                if (isTv && isSliderFocused) {
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(2.dp, dev.sfg.veyra.mobile.ui.theme.CanopyColors.SecondaryAccent, CircleShape),
+                    )
+                } else {
+                    Box(Modifier.size(0.dp))
+                }
+            },
             track = { sliderState ->
                 val rangeSpan = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(1f)
                 val fraction = ((sliderState.value - sliderState.valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -188,16 +218,59 @@ fun DeviceVolumeSlider(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 10.dp)
-                .height(24.dp),
+                .height(24.dp)
+                .then(
+                    if (isTv && isSliderFocused) {
+                        Modifier.border(
+                            1.5.dp,
+                            dev.sfg.veyra.mobile.ui.theme.CanopyColors.SecondaryAccent,
+                            RoundedCornerShape(8.dp),
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .onPreviewKeyEvent { keyEvent ->
+                    if (!isTv || !enabled || keyEvent.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) {
+                        return@onPreviewKeyEvent false
+                    }
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (isRemote) onRemoteVolumeChange((remoteVolume - 0.08f).coerceAtLeast(0f))
+                            else systemVolume.setVolume((systemVolume.volume - 1).coerceAtLeast(systemVolume.minVolume))
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (isRemote) onRemoteVolumeChange((remoteVolume + 0.08f).coerceAtMost(1f))
+                            else systemVolume.setVolume((systemVolume.volume + 1).coerceAtMost(systemVolume.maxVolume))
+                            true
+                        }
+                        else -> false
+                    }
+                },
         )
         Box(
             modifier = Modifier
                 .size(VeyraSize.touchTarget)
                 .clip(CircleShape)
-                .clickable(enabled = enabled) {
-                    if (isRemote) onRemoteVolumeChange((remoteVolume + 0.1f).coerceAtMost(1f))
-                    else systemVolume.stepUp()
-                },
+                .then(
+                    if (isTv) {
+                        Modifier.tvFocusable(
+                            shape = CircleShape,
+                            scale = 1.12f,
+                            enabled = enabled,
+                            onClick = {
+                                if (isRemote) onRemoteVolumeChange((remoteVolume + 0.1f).coerceAtMost(1f))
+                                else systemVolume.stepUp()
+                            },
+                        )
+                    } else {
+                        Modifier.clickable(enabled = enabled) {
+                            if (isRemote) onRemoteVolumeChange((remoteVolume + 0.1f).coerceAtMost(1f))
+                            else systemVolume.stepUp()
+                        }
+                    }
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

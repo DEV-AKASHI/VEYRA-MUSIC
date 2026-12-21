@@ -28,6 +28,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -51,8 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -96,18 +99,58 @@ fun NeumorphicKnob(
 
     var accumulatedDelta by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+    var isFocused by remember { mutableStateOf(false) }
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Enchufe cóncavo exterior.
+        // Enchufe cóncavo exterior (también navegable y ajustable por D-Pad en TV).
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
                 .background(Color(0xFF090E18))
-                .border(1.dp, Color.White.copy(alpha = 0.05f), CircleShape)
+                .border(
+                    width = if (isTv && isFocused) 2.5.dp else 1.dp,
+                    color = if (isTv && isFocused) CanopyColors.SecondaryAccent else Color.White.copy(alpha = 0.05f),
+                    shape = CircleShape,
+                )
+                .onFocusChanged { isFocused = it.isFocused }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (!isTv || disabled || keyEvent.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) {
+                        return@onPreviewKeyEvent false
+                    }
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val next = ((clampedValue - step).coerceIn(min, max) / step).roundToInt() * step
+                            if (next != clampedValue) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onValueChange(next)
+                            }
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                        android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                            val next = ((clampedValue + step).coerceIn(min, max) / step).roundToInt() * step
+                            if (next != clampedValue) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onValueChange(next)
+                            }
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                        android.view.KeyEvent.KEYCODE_ENTER -> {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onValueChange(defaultValue)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .then(if (isTv) Modifier.focusable(enabled = !disabled) else Modifier)
                 .pointerInput(disabled, min, max, step) {
                     if (disabled) return@pointerInput
                     detectTapGestures(

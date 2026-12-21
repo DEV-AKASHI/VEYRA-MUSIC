@@ -303,10 +303,6 @@ private fun SearchCategoryChip(
     Surface(
         modifier = modifier
             .height(48.dp)
-            .tvFocusable(shape = chipShape, scale = 1.05f, onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            })
             .shadow(if (isCyberpunk) 0.dp else 4.dp, chipShape, spotColor = Color.Black.copy(alpha = 0.40f))
             .clip(chipShape)
             .border(
@@ -317,7 +313,7 @@ private fun SearchCategoryChip(
                 chipShape,
             )
             .background(cardBrush, chipShape)
-            .clickable(onClick = {
+            .tvFocusable(shape = chipShape, scale = 1.05f, onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }),
@@ -379,12 +375,11 @@ private fun LazyListScope.history(
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = CanopyColors.Muted,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = {
+                    .tvFocusable(shape = RoundedCornerShape(8.dp), scale = 1.06f, onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onClear()
                     })
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
     }
@@ -400,13 +395,7 @@ private fun LazyListScope.history(
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onQueryChange(value)
                     onSearch(value)
-                })
-                .clip(itemShape)
-                .clickable {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onQueryChange(value)
-                    onSearch(value)
-                },
+                }),
             color = if (isCyberpunk) VeyraCyber.surface else Color.White.copy(alpha = 0.08f),
             border = BorderStroke(
                 if (isCyberpunk) 1.5.dp else 1.dp,

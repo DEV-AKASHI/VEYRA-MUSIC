@@ -40,6 +40,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -945,10 +946,28 @@ private fun ToggleRow(
     checked: Boolean,
     onChecked: (Boolean) -> Unit,
 ) {
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
+            .then(
+                if (isTv && isFocused) {
+                    Modifier
+                        .border(2.dp, CanopyColors.SecondaryAccent, RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .toggleable(
+                value = checked,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onChecked,
+            )
             .defaultMinSize(minHeight = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -974,12 +993,14 @@ private fun ActionRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val isTv = dev.sfg.veyra.mobile.ui.tv.LocalIsTv.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val haptic = LocalHapticFeedback.current
 
     val chevronOffset by animateFloatAsState(
-        targetValue = if (isPressed) 3f else 0f,
+        targetValue = if (isPressed || (isTv && isFocused)) 3f else 0f,
         animationSpec = spring(stiffness = 500f),
         label = "ActionRowChevronOffset",
     )
@@ -987,6 +1008,17 @@ private fun ActionRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (isTv && isFocused) {
+                    Modifier
+                        .border(2.dp, CanopyColors.SecondaryAccent, RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                } else if (isPressed) {
+                    Modifier.background(Color.White.copy(alpha = 0.04f))
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -996,7 +1028,6 @@ private fun ActionRow(
                 },
             )
             .defaultMinSize(minHeight = 64.dp)
-            .background(if (isPressed) Color.White.copy(alpha = 0.04f) else Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
