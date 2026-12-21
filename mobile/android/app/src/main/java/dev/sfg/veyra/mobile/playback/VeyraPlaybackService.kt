@@ -28,6 +28,7 @@ import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -43,6 +44,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -120,8 +122,18 @@ class VeyraPlaybackService : MediaLibraryService() {
         kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
         )
-    /** Stream refreshes already spent per media id, cleared when the queue moves on. */
+    /** Stream refreshes already spent per media id, cleared when the queue moves on or playback stabilizes. */
     private val retriedMediaIds = mutableMapOf<String, Int>()
+    /** Consecutive tracks skipped after unrecoverable playback errors; reset as soon as any track plays. */
+    private var consecutiveErrorSkips = 0
+    /** Scheduled delayed retry runnable, cancelled on user skip/pause/destroy. */
+    private var pendingRetryRunnable: Runnable? = null
+    /** True when playback stalled offline after exhausting retries and should resume once connectivity returns. */
+    @Volatile private var resumeOnNetworkReturn = false
+    /** True while service-level background Autoplay refill is fetching recommendations. */
+    @Volatile private var serviceAutoplayInFlight = false
+    /** Active audio attributes (mirrors manual Spatial setting so crossfade handoff doesn't reset AudioTrack). */
+    @Volatile private var activeAudioAttributes: AudioAttributes = AUDIO_ATTRIBUTES
     private var artworkHydrationId = ""
 
     /** La identidad exacta del cliente detrás de la última descarga de medios de cada URI estable de Veyra Music. */
@@ -218,12 +230,32 @@ class VeyraPlaybackService : MediaLibraryService() {
                 } else {
                     AUDIO_ATTRIBUTES
                 }
+                activeAudioAttributes = attrs
                 handler.post {
                     if (::player.isInitialized) {
                         player.setAudioAttributes(attrs, true)
                         updateReplayGainForPlayers()
                     }
                     if (::spare.isInitialized) spare.setAudioAttributes(attrs, false)
+                }
+            }
+        }
+        browseScope.launch {
+            graph.networkMonitor.isOnline.collect { online ->
+                if (!online || !resumeOnNetworkReturn) return@collect
+                handler.post {
+                    if (!resumeOnNetworkReturn || !::player.isInitialized) return@post
+                    val current = player.currentMediaItem ?: return@post
+                    if (player.playbackState == Player.STATE_IDLE) {
+                        resumeOnNetworkReturn = false
+                        retriedMediaIds.remove(current.mediaId)
+                        current.localConfiguration?.uri?.let { uri ->
+                            streamResolver.resetForRetry(MediaItemMapper.sourceId(uri))
+                        }
+                        Log.i(TAG, "Network restored; resuming stalled playback for ${current.mediaId}")
+                        player.prepare()
+                        player.play()
+                    }
                 }
             }
         }
@@ -324,6 +356,8 @@ class VeyraPlaybackService : MediaLibraryService() {
      * queue only until the engine stops it, so everything authoritative moves across here.
      */
     private fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        cancelPendingRetry()
+        retriedMediaIds.clear()
         // Released first so the incoming player's request is uncontested.
         setFocusOwner(outgoing, owns = false)
         setFocusOwner(incoming, owns = true)
@@ -344,6 +378,9 @@ class VeyraPlaybackService : MediaLibraryService() {
         VeyraWidgetUpdater.onPlayerChanged(this, incoming)
         updateCustomLayout()
         prefetchAround(incoming)
+        // If the incoming deck faulted right before the listener attached, recover immediately
+        // instead of leaving the session stranded on a failed player.
+        incoming.playerError?.let { playbackListener.onPlayerError(it) }
     }
 
     /** Change the decoder source as one service-side operation, including the crossfade deck. */
@@ -381,6 +418,16 @@ class VeyraPlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession =
         mediaSession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val target = authoritativePlayer()
+        val keepAlive =
+            target != null &&
+                (target.playWhenReady || pendingRetryRunnable != null || serviceAutoplayInFlight)
+        if (!keepAlive) {
+            stopSelf()
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
@@ -455,7 +502,103 @@ class VeyraPlaybackService : MediaLibraryService() {
      * session, so it is handed over with it.
      */
     private fun setFocusOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, owns)
+        target.setAudioAttributes(activeAudioAttributes, owns)
+    }
+
+    private fun cancelPendingRetry() {
+        pendingRetryRunnable?.let(handler::removeCallbacks)
+        pendingRetryRunnable = null
+    }
+
+    private fun scheduleDelayedRetry(delayMs: Long, expectedMediaId: String) {
+        cancelPendingRetry()
+        val runnable = Runnable {
+            pendingRetryRunnable = null
+            if (!::player.isInitialized) return@Runnable
+            if (player.currentMediaItem?.mediaId != expectedMediaId) return@Runnable
+            if (player.playbackState != Player.STATE_IDLE && player.playerError == null) return@Runnable
+            player.prepare()
+            player.play()
+        }
+        pendingRetryRunnable = runnable
+        handler.postDelayed(runnable, delayMs)
+    }
+
+    private fun advanceAfterUnrecoverableError(failedMediaId: String, reason: String) {
+        val graph = VeyraGraph.from(this)
+        if (!graph.networkMonitor.isOnline.value) {
+            resumeOnNetworkReturn = true
+            Log.w(TAG, "Offline during playback failure ($reason); will resume when connectivity returns")
+            return
+        }
+        if (player.hasNextMediaItem() && consecutiveErrorSkips < MAX_CONSECUTIVE_ERROR_SKIPS) {
+            consecutiveErrorSkips += 1
+            retriedMediaIds.remove(failedMediaId)
+            Log.w(
+                TAG,
+                "Skipping unplayable track $failedMediaId ($reason; skip $consecutiveErrorSkips/$MAX_CONSECUTIVE_ERROR_SKIPS)",
+            )
+            player.seekToNextMediaItem()
+            player.prepare()
+            player.play()
+            return
+        }
+        Log.e(TAG, "Playback halted for $failedMediaId ($reason; consecutiveSkips=$consecutiveErrorSkips)")
+    }
+
+    private fun triggerServiceAutoplayIfEnded() {
+        if (serviceAutoplayInFlight || !::player.isInitialized) return
+        val graph = VeyraGraph.from(this)
+        if (!graph.settings.settings.value.autoplayEnabled) return
+        if (player.playbackState != Player.STATE_ENDED || !player.playWhenReady) return
+        if (player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        val seedId = player.currentMediaItem?.mediaId.orEmpty()
+        if (seedId.isBlank()) return
+        val existingTracks = buildList {
+            for (i in 0 until player.mediaItemCount) add(MediaItemMapper.toTrack(player.getMediaItemAt(i)))
+        }
+        val online = graph.networkMonitor.isOnline.value
+        serviceAutoplayInFlight = true
+        browseScope.launch {
+            try {
+                val candidates = if (online) {
+                    runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(SERVICE_AUTOPLAY_TIMEOUT_MS) {
+                            graph.catalog.upNext(seedId)
+                        }
+                    }.getOrNull().orEmpty()
+                } else {
+                    val completed = graph.downloads.downloads.value.values
+                        .filter { it.status == dev.sfg.veyra.mobile.download.DownloadStatus.COMPLETED }
+                        .map { it.track }
+                    AutoplayRecommendations.offlineCandidates(
+                        downloaded = completed,
+                        queuedIds = existingTracks.map { it.id }.toSet(),
+                        limit = SERVICE_AUTOPLAY_LIMIT,
+                    ).shuffled().map { it.copy(autoplayGenerated = true) }
+                }
+                val additions = AutoplayRecommendations.select(existingTracks, candidates, SERVICE_AUTOPLAY_LIMIT)
+                    .map { it.copy(autoplayGenerated = true) }
+                    .map(MediaItemMapper::toMediaItem)
+                if (additions.isNotEmpty()) {
+                    handler.post {
+                        if (!::player.isInitialized) return@post
+                        if (player.currentMediaItem?.mediaId != seedId) return@post
+                        val insertAt = player.mediaItemCount
+                        val wasEnded = player.playbackState == Player.STATE_ENDED
+                        val shouldResume = player.playWhenReady
+                        player.addMediaItems(additions)
+                        if (wasEnded && shouldResume && insertAt in 0 until player.mediaItemCount) {
+                            player.seekTo(insertAt, 0L)
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+                }
+            } finally {
+                serviceAutoplayInFlight = false
+            }
+        }
     }
 
     private fun buildPlayer(
@@ -945,8 +1088,23 @@ class VeyraPlaybackService : MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 handler.removeCallbacks(positionSaver)
-                if (isPlaying) handler.postDelayed(positionSaver, POSITION_SAVE_INTERVAL_MS)
-                else persistPlayback()
+                if (isPlaying) {
+                    cancelPendingRetry()
+                    retriedMediaIds.clear()
+                    consecutiveErrorSkips = 0
+                    resumeOnNetworkReturn = false
+                    handler.postDelayed(positionSaver, POSITION_SAVE_INTERVAL_MS)
+                } else {
+                    persistPlayback()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    resumeOnNetworkReturn = false
+                } else if (playbackState == Player.STATE_ENDED) {
+                    triggerServiceAutoplayIfEnded()
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -954,6 +1112,7 @@ class VeyraPlaybackService : MediaLibraryService() {
                     TAG,
                     "playbackListener.onMediaItemTransition: item=${mediaItem?.mediaId}, reason=$reason",
                 )
+                cancelPendingRetry()
                 retriedMediaIds.clear()
                 artworkHydrationId = ""
                 hydrateCurrentArtwork()
@@ -966,11 +1125,19 @@ class VeyraPlaybackService : MediaLibraryService() {
                     TAG,
                     "playbackListener.onPlayWhenReadyChanged: playWhenReady=$playWhenReady, reason=$reason",
                 )
-                if (
-                    !playWhenReady &&
-                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
-                )
-                    crossfade.abort()
+                if (!playWhenReady) {
+                    if (
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+                            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+                    ) {
+                        crossfade.abort()
+                    }
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                        cancelPendingRetry()
+                        resumeOnNetworkReturn = false
+                    }
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -987,12 +1154,41 @@ class VeyraPlaybackService : MediaLibraryService() {
                     "playbackListener.onPlayerError: ${error.errorCodeName} - ${error.message}",
                     error,
                 )
+                cancelPendingRetry()
                 val failedItem = player.currentMediaItem
                 val mediaId = failedItem?.mediaId.orEmpty()
                 val failedUri = failedItem?.localConfiguration?.uri
                 if (mediaId.isBlank() || failedItem == null || failedUri == null) {
                     Log.e(TAG, "Playback failed without a recoverable media item", error)
                     return
+                }
+                // Detect when Media3 failed while preloading an *upcoming* item rather than the
+                // currently playing item: evicting the current item's healthy stream would kill
+                // playback mid-song. Reset only the failing upcoming stream and resume the current
+                // item cleanly from its current position.
+                val failingDataSpecUri = findFailingDataSpecUri(error)
+                if (failingDataSpecUri != null && failingDataSpecUri != failedUri) {
+                    val upcomingSourceId = MediaItemMapper.sourceId(failingDataSpecUri)
+                    val upcomingStream = resolvedStreams.remove(failingDataSpecUri.toString())
+                    val code = playbackHttpResponseCode(error)
+                    if (upcomingStream != null && code != null) {
+                        streamResolver.reject(upcomingSourceId, upcomingStream, code)
+                    } else if (upcomingStream != null) {
+                        streamResolver.rejectOnTransportError(upcomingSourceId, upcomingStream)
+                    } else if (upcomingSourceId.isNotBlank()) {
+                        streamResolver.resetForRetry(upcomingSourceId)
+                    }
+                    streamCache.invalidate(failingDataSpecUri)
+                    val preloadRetries = retriedMediaIds.getOrDefault("preload:$mediaId", 0)
+                    if (preloadRetries < 2) {
+                        retriedMediaIds["preload:$mediaId"] = preloadRetries + 1
+                        val resumePos = player.currentPosition.coerceAtLeast(0L)
+                        Log.w(TAG, "Isolated preload failure for $failingDataSpecUri while playing $mediaId; resuming current track")
+                        player.seekTo(player.currentMediaItemIndex, resumePos)
+                        player.prepare()
+                        player.play()
+                        return
+                    }
                 }
                 val sourceId = MediaItemMapper.sourceId(failedUri)
                 if (MediaItemMapper.isVideoUri(failedUri)) {
@@ -1021,10 +1217,17 @@ class VeyraPlaybackService : MediaLibraryService() {
                 val rejectedClient =
                     if (resolvedStream != null && responseCode != null) {
                         streamResolver.reject(sourceId, resolvedStream, responseCode)
+                    } else if (resolvedStream != null && isTransportOrParserError(error)) {
+                        streamResolver.rejectOnTransportError(sourceId, resolvedStream)
                     } else {
                         false
                     }
                 if (!rejectedClient) streamResolver.resetForRetry(sourceId)
+                // Always evict partial/mismatched cache spans when rotating clients or hitting a
+                // container/transport error so retry never splices bytes across different streams.
+                if (rejectedClient || resolvedStream == null || isTransportOrParserError(error)) {
+                    streamCache.invalidate(failedUri)
+                }
                 if (
                     MediaItemMapper.requiresAuthenticatedDirect(failedUri)
                 ) {
@@ -1038,7 +1241,7 @@ class VeyraPlaybackService : MediaLibraryService() {
                     return
                 }
                 if (MediaItemMapper.requiresAuthenticatedHls(failedUri)) {
-                    Log.e(TAG, "Playback failed after authenticated HLS fallback", error)
+                    advanceAfterUnrecoverableError(mediaId, "authenticated HLS fallback failed")
                     return
                 }
                 // Only consulted when the CDN did not answer at all, or answered with something
@@ -1059,33 +1262,37 @@ class VeyraPlaybackService : MediaLibraryService() {
                     player.play()
                     return
                 }
-                // Resolution itself already walked the complete client catalog. Repeating that
-                // 25-second chain automatically only extends the spinner. Its failure backoff was
-                // cleared above, so an explicit Play tap makes one fresh attempt instead of
-                // reproducing the old exception instantly.
-                if (resolvedStream == null) {
-                    Log.e(TAG, "Playback stopped after stream resolution exhausted its fallbacks", error)
-                    return
-                }
                 if (isUnrecoverablePlaybackError(error)) {
-                    Log.e(TAG, "Playback error is not recoverable by refreshing the stream", error)
+                    advanceAfterUnrecoverableError(mediaId, "unrecoverable playback error (${error.errorCodeName})")
                     return
                 }
                 // A rejected client earns its own attempt, because the next resolve is a
                 // genuinely different question: [reject] blacklists the profile that minted the
-                // refused URL, so the retry asks a client from another family. A single shared
-                // retry slot meant one 403 spent the budget and the second 403 gave up, which
-                // never got past the two ANDROID_VR builds at the head of the catalog.
+                // refused URL, so the retry asks a client from another family. If resolution
+                // never populated resolvedStreams (e.g. a cache-served track hit a corrupt span),
+                // allow one fresh retry after cache invalidation above before skipping.
                 val attempts = retriedMediaIds.getOrDefault(mediaId, 0)
-                val limit = if (rejectedClient) MAX_CLIENT_ROTATION_RETRIES else 1
+                val limit = when {
+                    rejectedClient -> MAX_CLIENT_ROTATION_RETRIES
+                    resolvedStream == null -> 1
+                    else -> MAX_NETWORK_RETRIES
+                }
                 if (attempts >= limit) {
-                    Log.e(TAG, "Playback failed after $attempts stream refreshes", error)
+                    advanceAfterUnrecoverableError(mediaId, "exhausted $attempts stream refreshes")
                     return
                 }
                 retriedMediaIds[mediaId] = attempts + 1
-                Log.w(TAG, "Refreshing the failed stream (attempt ${attempts + 1} of $limit)", error)
-                player.prepare()
-                player.play()
+                val delayMs = when (attempts) {
+                    0 -> if (rejectedClient) 150L else 600L
+                    1 -> 1_500L
+                    else -> 3_000L
+                }
+                Log.w(
+                    TAG,
+                    "Refreshing the failed stream (attempt ${attempts + 1} of $limit, delay=${delayMs}ms)",
+                    error,
+                )
+                scheduleDelayedRetry(delayMs, mediaId)
             }
         }
 
@@ -1341,7 +1548,9 @@ class VeyraPlaybackService : MediaLibraryService() {
                             target.play()
                         }
                         KeyEvent.KEYCODE_MEDIA_STOP -> {
-                            target.stop()
+                            // Pause instead of tearing down the prepared source into STATE_IDLE
+                            // when Bluetooth headsets or car units emit a transient STOP key.
+                            target.pause()
                         }
                     }
                     return true
@@ -1862,6 +2071,54 @@ class VeyraPlaybackService : MediaLibraryService() {
          * "how many client families are worth walking while the listener waits".
          */
         private const val MAX_CLIENT_ROTATION_RETRIES = 3
+        private const val MAX_NETWORK_RETRIES = 2
+        private const val MAX_CONSECUTIVE_ERROR_SKIPS = 3
+        private const val SERVICE_AUTOPLAY_TIMEOUT_MS = 12_000L
+        private const val SERVICE_AUTOPLAY_LIMIT = 15
+
+        private fun findFailingDataSpecUri(error: PlaybackException): Uri? {
+            var current: Throwable? = error.cause
+            var depth = 0
+            while (current != null && depth < 12) {
+                if (current is HttpDataSource.HttpDataSourceException) {
+                    val specUri = current.dataSpec.uri
+                    if (specUri.scheme == "orchard") return specUri
+                    // ResolvingDataSource replaces the URI with googlevideo; check key too.
+                    current.dataSpec.key?.substringBefore('|')?.takeIf { it.startsWith("orchard://") }
+                        ?.let { return Uri.parse(it) }
+                }
+                current = current.cause
+                depth++
+            }
+            return null
+        }
+
+        private fun isTransportOrParserError(error: PlaybackException): Boolean {
+            if (
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            ) {
+                return true
+            }
+            var current: Throwable? = error.cause
+            var depth = 0
+            while (current != null && depth < 10) {
+                if (
+                    current is java.io.EOFException ||
+                        current is java.net.SocketException ||
+                        current is java.net.SocketTimeoutException ||
+                        current is androidx.media3.common.ParserException
+                ) {
+                    return true
+                }
+                current = current.cause
+                depth++
+            }
+            return false
+        }
         private const val POSITION_SAVE_INTERVAL_MS = 5_000L
         private const val BUFFER_FOR_PLAYBACK_MS = 500
         private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000

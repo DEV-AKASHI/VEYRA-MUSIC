@@ -174,8 +174,12 @@ class CrossfadeEngine(
     /**
      * Drops an in-flight fade and leaves the active player untouched. Anything that invalidates the
      * snapshot the standby was loaded with (a manual skip, a seek, a queue edit) must call this.
+     *
+     * When [resumeIfEnded] is true (called on standby failure), ensures an outgoing player that
+     * paused at EOF due to `pauseAtEndOfMediaItems = true` advances to the next item instead of
+     * remaining stranded at the end of the track.
      */
-    fun abort() {
+    fun abort(resumeIfEnded: Boolean = false) {
         planningGeneration++
         val hadStagedTransition = stagedLiveTransition != null
         stagedLiveTransition = null
@@ -192,6 +196,18 @@ class CrossfadeEngine(
             it.volume = 1f
             it.pauseAtEndOfMediaItems = false
             it.setPlaybackParameters(PlaybackParameters.DEFAULT)
+            if (resumeIfEnded) {
+                val duration = it.duration
+                val stuckAtEnd = it.playbackState == Player.STATE_ENDED ||
+                    (!it.playWhenReady && duration > 0L && it.currentPosition >= (duration - 500L).coerceAtLeast(0L))
+                if (stuckAtEnd && it.hasNextMediaItem()) {
+                    it.seekToNextMediaItem()
+                    it.prepare()
+                    it.play()
+                } else if (!it.playWhenReady && it.playbackState == Player.STATE_READY) {
+                    it.play()
+                }
+            }
         }
         standby?.let {
             it.stop()
@@ -496,17 +512,30 @@ class CrossfadeEngine(
             val incoming = standby ?: return
             // Fading into a stream that failed to load would just be a fade to silence.
             if (incoming.playerError != null) {
-                abort()
+                abort(resumeIfEnded = true)
                 return
             }
+            val elapsedMs = SystemClock.elapsedRealtime() - fadeStartedAt
             val elapsedProgress =
-                ((SystemClock.elapsedRealtime() - fadeStartedAt).toDouble() / fadeWindowMs)
+                (elapsedMs.toDouble() / fadeWindowMs)
                     .coerceIn(0.0, 1.0)
             val progress =
                 (fadeInitialProgress + (1.0 - fadeInitialProgress) * elapsedProgress).toFloat()
             applyMixState(outgoing, incoming, progress)
             if (elapsedProgress < 1.0) {
                 handler.postDelayed(this, RAMP_INTERVAL_MS)
+                return
+            }
+            // Don't hand the session over to a still-buffering or idle standby deck: wait up to a
+            // short grace period for STATE_READY, otherwise abort cleanly so the active deck's own
+            // listener handles advancing/retrying the next track.
+            if (incoming.playbackState != Player.STATE_READY) {
+                if (incoming.playbackState == Player.STATE_BUFFERING && elapsedMs < fadeWindowMs + STANDBY_READY_GRACE_MS) {
+                    handler.postDelayed(this, RAMP_INTERVAL_MS)
+                    return
+                }
+                Log.w(TAG, "Standby player not ready at crossfade finish (state=${incoming.playbackState}); aborting fade")
+                abort(resumeIfEnded = true)
                 return
             }
             finish(outgoing, incoming)
@@ -641,6 +670,7 @@ class CrossfadeEngine(
 
         /** One ramp tick. Below this a fade is a cut, not a ramp. */
         private const val MIN_RAMP_MS = 40L
+        private const val STANDBY_READY_GRACE_MS = 2_500L
 
         private const val MIN_PLAYBACK_RATE = 0.01
 

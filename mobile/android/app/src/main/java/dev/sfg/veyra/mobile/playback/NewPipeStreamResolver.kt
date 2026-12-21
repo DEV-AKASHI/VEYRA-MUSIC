@@ -88,9 +88,7 @@ class NewPipeStreamResolver(
         ResolvedStream(
             url = best.content,
             mimeType = format?.mimeType ?: "audio/webm",
-            // NewPipe doesn't expose an exact expiry; CDN URLs typically live ~6 hours.
-            // Use a conservative 45-minute window consistent with the innertube path.
-            expiresAtMs = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(45),
+            expiresAtMs = resolveExpiresAtMs(best.content),
             bitrateKbps = bitrateKbps.coerceAtLeast(0),
             userAgent = identity.userAgent,
             contentLength = contentLength,
@@ -98,6 +96,7 @@ class NewPipeStreamResolver(
             referer = identity.referer,
             clientKey = identity.clientKey,
             supportsParallelRanges = true,
+            fromNewPipe = true,
         )
     }.onFailure {
         Log.w(TAG, "NewPipe stream extraction failed for $videoId", it)
@@ -130,12 +129,13 @@ class NewPipeStreamResolver(
         ResolvedStream(
             url = best.content,
             mimeType = format?.mimeType ?: "video/mp4",
-            expiresAtMs = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(45),
+            expiresAtMs = resolveExpiresAtMs(best.content),
             userAgent = identity.userAgent,
             contentLength = contentLength,
             origin = identity.origin,
             referer = identity.referer,
             clientKey = identity.clientKey,
+            fromNewPipe = true,
         )
     }.onFailure {
         Log.w(TAG, "NewPipe video extraction failed for $videoId", it)
@@ -145,6 +145,16 @@ class NewPipeStreamResolver(
         private const val TAG = "NewPipeStreamResolver"
         private val initLock = Any()
         @Volatile private var initialized = false
+
+        private fun resolveExpiresAtMs(url: String): Long {
+            val fallback = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(45)
+            val expireSec = url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull()
+                ?: return fallback
+            val expireMs = TimeUnit.SECONDS.toMillis(expireSec)
+            // Never claim a URL lasts longer than its own signed `expire` timestamp, while
+            // keeping the 45-minute cap so stale cached entries refresh proactively.
+            return minOf(expireMs, fallback)
+        }
     }
 }
 

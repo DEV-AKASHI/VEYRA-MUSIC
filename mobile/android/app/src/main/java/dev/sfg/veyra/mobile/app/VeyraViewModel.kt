@@ -1423,6 +1423,7 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
         mutableAutoplayLoading.value = true
         mutableAutoplayError.value = ""
         viewModelScope.launch {
+            var shouldRetryLastTrack = false
             try {
                 val candidates = withTimeoutOrNull(AUTOPLAY_REQUEST_TIMEOUT_MS) {
                     graph.catalog.upNext(trigger.seedId)
@@ -1430,6 +1431,7 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
                 if (candidates == null) {
                     if (isAutoplayRequestCurrent(generation, trigger.seedId)) {
                         mutableAutoplayError.value = getApplication<Application>().getString(R.string.msg_autoplay_load_failed)
+                        shouldRetryLastTrack = trigger.remaining == 0 && graph.networkMonitor.isOnline.value
                     }
                 } else if (isAutoplayRequestCurrent(generation, trigger.seedId)) {
                     appendAutoplayTracks(trigger.seedId, candidates)
@@ -1440,11 +1442,22 @@ class VeyraViewModel(application: Application) : AndroidViewModel(application) {
                 if (isAutoplayRequestCurrent(generation, trigger.seedId)) {
                     mutableAutoplayError.value = error.message
                         ?: getApplication<Application>().getString(R.string.msg_autoplay_load_failed)
+                    shouldRetryLastTrack = trigger.remaining == 0 && graph.networkMonitor.isOnline.value
                 }
             } finally {
                 if (generation == autoplayRequestGeneration) {
                     mutableAutoplayLoading.value = false
                     autoplaySeedInFlight = ""
+                }
+            }
+            if (shouldRetryLastTrack && isAutoplayRequestCurrent(generation, trigger.seedId)) {
+                kotlinx.coroutines.delay(5_000L)
+                if (isAutoplayRequestCurrent(generation, trigger.seedId) &&
+                    autoplayGate.value &&
+                    graph.networkMonitor.isOnline.value &&
+                    playback.value.upcoming.isEmpty()
+                ) {
+                    refillAutoplay(trigger)
                 }
             }
         }

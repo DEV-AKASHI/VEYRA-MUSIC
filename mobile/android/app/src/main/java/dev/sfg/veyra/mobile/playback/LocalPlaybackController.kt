@@ -264,7 +264,15 @@ class LocalPlaybackController(
             .select(existing, tracks, room)
             .map(MediaItemMapper::toMediaItem)
         if (additions.isEmpty()) return@withController
+        val insertIndex = player.mediaItemCount
+        val wasEnded = player.playbackState == Player.STATE_ENDED
+        val shouldResume = player.playWhenReady
         player.addMediaItems(additions)
+        if (wasEnded && shouldResume && insertIndex in 0 until player.mediaItemCount) {
+            player.seekTo(insertIndex, 0L)
+            player.prepare()
+            player.play()
+        }
     }
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {

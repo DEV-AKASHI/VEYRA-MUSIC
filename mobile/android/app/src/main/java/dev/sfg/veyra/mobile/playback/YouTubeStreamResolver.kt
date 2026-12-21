@@ -60,6 +60,8 @@ data class ResolvedStream(
     val supportsParallelRanges: Boolean = false,
     /** YouTube audioConfig.loudnessDb relative to -14 LUFS, when reported by InnerTube. */
     val loudnessDb: Float? = null,
+    /** True when extracted via [NewPipeStreamResolver], so CDN rejections blacklist NEWPIPE too. */
+    val fromNewPipe: Boolean = false,
 ) {
     val requestHeaders: Map<String, String>
         get() = buildMap {
@@ -217,47 +219,47 @@ class YouTubeStreamResolver(
         val quality = qualityProvider()
         val cacheKey = "$videoId:${quality.name}"
         cached(cacheKey)?.let { return it }
-        var maxQualityFallback = false
-        // Public watch-page extraction is the primary path for every quality tier. The native
-        // Innertube clients can still mint plausible googlevideo URLs while the CDN rejects every
-        // byte with 403; NewPipe's WEB URL remains fetchable and also avoids waiting on a failed
-        // PO-token warm-up. Uploads have no public watch page, so they stay on signed-in Innertube.
-        if (videoId !in accountOnlyVideos) {
-            val isNewPipeBlocked = isClientRejected(videoId, "NEWPIPE")
-            val newPipeStream = if (!isNewPipeBlocked) newPipeResolver.resolve(videoId, quality) else null
-            if (newPipeStream != null && !isClientRejected(videoId, newPipeStream.clientKey)) {
-                streams[cacheKey] = newPipeStream
-                return newPipeStream
-            }
-            if (newPipeStream != null || isNewPipeBlocked) {
-                Log.w(TAG, "Skipping CDN-rejected NewPipe client for $videoId")
-            }
-            if (quality == AudioQuality.MAX) {
-                // MAX has no Innertube equivalent, so its fallback is HIGH. Warn only if that
-                // fallback resolves successfully rather than showing a misleading early toast.
-                Log.w(TAG, "NewPipe extraction failed for $videoId; attempting fallback to HIGH quality")
-                maxQualityFallback = true
-                val fallbackKey = "$videoId:${AudioQuality.HIGH.name}"
-                cached(fallbackKey)?.let {
-                    onWarning?.invoke("Max quality unavailable, using High")
-                    streams[cacheKey] = it
-                    return it
-                }
-            } else {
-                Log.w(TAG, "NewPipe extraction failed for $videoId; attempting Innertube fallback")
-            }
-        }
-        // Only one caller resolves a given track; a prefetch already in flight is worth
-        // waiting on, since a second player request would cost the same round trip.
-        failures[videoId]?.let { failed ->
-            if (System.currentTimeMillis() - failed.atMs < FAILURE_BACKOFF_MS) {
-                throw failed.cause
-            }
-            failures.remove(videoId)
-        }
+        // Only one caller resolves a given track (including NewPipe watch-page extraction); a
+        // prefetch already in flight is worth waiting on so parallel extractions don't trip bot checks.
         val lock = locks.computeIfAbsent(cacheKey) { Any() }
         synchronized(lock) {
             cached(cacheKey)?.let { return it }
+            failures[videoId]?.let { failed ->
+                if (System.currentTimeMillis() - failed.atMs < FAILURE_BACKOFF_MS) {
+                    throw failed.cause
+                }
+                failures.remove(videoId)
+            }
+            var maxQualityFallback = false
+            // Public watch-page extraction is the primary path for every quality tier. The native
+            // Innertube clients can still mint plausible googlevideo URLs while the CDN rejects every
+            // byte with 403; NewPipe's WEB URL remains fetchable and also avoids waiting on a failed
+            // PO-token warm-up. Uploads have no public watch page, so they stay on signed-in Innertube.
+            if (videoId !in accountOnlyVideos) {
+                val isNewPipeBlocked = isClientRejected(videoId, "NEWPIPE")
+                val newPipeStream = if (!isNewPipeBlocked) newPipeResolver.resolve(videoId, quality) else null
+                if (newPipeStream != null && !isClientRejected(videoId, newPipeStream.clientKey)) {
+                    streams[cacheKey] = newPipeStream
+                    return newPipeStream
+                }
+                if (newPipeStream != null || isNewPipeBlocked) {
+                    Log.w(TAG, "Skipping CDN-rejected NewPipe client for $videoId")
+                }
+                if (quality == AudioQuality.MAX) {
+                    // MAX has no Innertube equivalent, so its fallback is HIGH. Warn only if that
+                    // fallback resolves successfully rather than showing a misleading early toast.
+                    Log.w(TAG, "NewPipe extraction failed for $videoId; attempting fallback to HIGH quality")
+                    maxQualityFallback = true
+                    val fallbackKey = "$videoId:${AudioQuality.HIGH.name}"
+                    cached(fallbackKey)?.let {
+                        onWarning?.invoke("Max quality unavailable, using High")
+                        streams[cacheKey] = it
+                        return it
+                    }
+                } else {
+                    Log.w(TAG, "NewPipe extraction failed for $videoId; attempting Innertube fallback")
+                }
+            }
             val started = System.currentTimeMillis()
             // Each fallback client costs another round trip. Without a shared deadline a
             // few slow-but-not-failing attempts stack into a minute of silence, which
@@ -646,9 +648,22 @@ class YouTubeStreamResolver(
      * rejected URL. Only response codes that indicate an expired/rejected CDN URL trigger this.
      */
     fun reject(videoId: String, stream: ResolvedStream, responseCode: Int): Boolean {
-        if (responseCode !in RETRYABLE_STREAM_RESPONSE_CODES || stream.clientKey.isBlank()) {
+        if (responseCode !in RETRYABLE_STREAM_RESPONSE_CODES || (stream.clientKey.isBlank() && !stream.fromNewPipe)) {
             return false
         }
+        return rejectStream(videoId, stream)
+    }
+
+    /**
+     * Rotates away from a stream that dropped mid-song without an HTTP status (e.g., CDN TCP reset
+     * or premature EOF on a rationed client) so the retry actually reaches an attested profile.
+     */
+    fun rejectOnTransportError(videoId: String, stream: ResolvedStream): Boolean {
+        if (videoId.isBlank() || (stream.clientKey.isBlank() && !stream.fromNewPipe)) return false
+        return rejectStream(videoId, stream)
+    }
+
+    private fun rejectStream(videoId: String, stream: ResolvedStream): Boolean {
         // A refused proof is worth re-minting once, but it is not a reason to keep asking the same
         // client. Sparing the client here meant every retry resolved through the profile that had
         // just been refused, so a track failed three times against one client and never reached
@@ -657,8 +672,10 @@ class YouTubeStreamResolver(
             poTokenMinter?.invalidate(videoId, rejected)
         }
         val backoffUntil = System.currentTimeMillis() + REJECTED_CLIENT_BACKOFF_MS
-        rejectedClientsUntil["$videoId:${stream.clientKey}"] = backoffUntil
-        if (stream.clientKey.contains("WEB") || stream.clientKey.contains("NEWPIPE")) {
+        if (stream.clientKey.isNotBlank()) {
+            rejectedClientsUntil["$videoId:${stream.clientKey}"] = backoffUntil
+        }
+        if (stream.fromNewPipe || stream.clientKey.contains("WEB") || stream.clientKey.contains("NEWPIPE")) {
             rejectedClientsUntil["$videoId:NEWPIPE"] = backoffUntil
         }
         // Resolution counts as successful the moment a URL is minted, which happens well before

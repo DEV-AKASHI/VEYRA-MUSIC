@@ -28,8 +28,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
@@ -56,7 +58,8 @@ class YouTubePoTokenMinter(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val webViewRef = AtomicReference<WebView?>()
-    private val readyLatch = CountDownLatch(1)
+    private val readyLatchRef = AtomicReference(CountDownLatch(1))
+    @Volatile private var reinitializing = false
 
     private data class CachedToken(val token: String, val expiresAtMs: Long)
 
@@ -69,17 +72,23 @@ class YouTubePoTokenMinter(private val context: Context) {
     private val mintLock = Any()
 
     init {
+        scheduleInitWebView()
+    }
+
+    private fun scheduleInitWebView() {
         mainHandler.post {
             runCatching { initWebView() }
                 .onFailure {
                     Log.e(TAG, "Failed to initialize the PO token WebView", it)
-                    readyLatch.countDown()
+                    reinitializing = false
+                    readyLatchRef.get().countDown()
                 }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun initWebView() {
+        val latch = readyLatchRef.get()
         val webView = WebView(context.applicationContext)
         webView.settings.apply {
             javaScriptEnabled = true
@@ -92,11 +101,33 @@ class YouTubePoTokenMinter(private val context: Context) {
             userAgentString = YouTubeStreamRequestIdentity.WEB_REMIX_USER_AGENT
         }
         webView.addJavascriptInterface(Bridge(), BRIDGE_NAME)
-        webView.webViewClient = object : android.webkit.WebViewClient() {
+        webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 webViewRef.set(view)
-                readyLatch.countDown()
+                reinitializing = false
+                latch.countDown()
                 Log.d(TAG, "PO token bundle ready")
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                Log.w(
+                    TAG,
+                    "PO token WebView renderer gone (didCrash=${detail.didCrash()}); recreating",
+                )
+                webViewRef.compareAndSet(view, null)
+                pending.entries.forEach { (id, waiter) ->
+                    if (pending.remove(id, waiter)) waiter.countDown()
+                }
+                runCatching { view.destroy() }
+                if (!reinitializing) {
+                    reinitializing = true
+                    readyLatchRef.set(CountDownLatch(1))
+                    scheduleInitWebView()
+                }
+                return true
             }
         }
         val bundle = context.assets.open(BUNDLE_ASSET).bufferedReader().use { it.readText() }
@@ -143,9 +174,18 @@ class YouTubePoTokenMinter(private val context: Context) {
     }
 
     private fun mint(contentBinding: String): String? {
-        if (!readyLatch.await(READY_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+        if (!readyLatchRef.get().await(READY_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             Log.w(TAG, "PO token WebView did not become ready")
             return null
+        }
+        if (webViewRef.get() == null && !reinitializing) {
+            reinitializing = true
+            readyLatchRef.set(CountDownLatch(1))
+            scheduleInitWebView()
+            if (!readyLatchRef.get().await(READY_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                Log.w(TAG, "PO token WebView did not recover after renderer exit")
+                return null
+            }
         }
         val webView = webViewRef.get() ?: return null
         val requestId = "orchard-${requestIds.incrementAndGet()}"

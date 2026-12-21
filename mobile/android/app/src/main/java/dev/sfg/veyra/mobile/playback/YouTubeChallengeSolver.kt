@@ -29,8 +29,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -57,8 +59,9 @@ class YouTubeChallengeSolver(
 
     private val playerCache = ConcurrentHashMap<String, String>()
     private val nCache = ConcurrentHashMap<String, String>()
-    private var webViewRef = AtomicReference<WebView?>()
-    private val readyLatch = CountDownLatch(1)
+    private val webViewRef = AtomicReference<WebView?>()
+    private val readyLatchRef = AtomicReference(CountDownLatch(1))
+    @Volatile private var reinitializing = false
 
     /**
      * A player build together with the signature timestamp baked into it.
@@ -73,28 +76,54 @@ class YouTubeChallengeSolver(
     @Volatile private var currentPlayer: PlayerScript? = null
 
     init {
+        scheduleInitWebView()
+    }
+
+    private fun scheduleInitWebView() {
         mainHandler.post {
             try {
                 initWebView()
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to initialize challenge solver WebView", t)
-                readyLatch.countDown()
+                reinitializing = false
+                readyLatchRef.get().countDown()
             }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun initWebView() {
+        val latch = readyLatchRef.get()
         val wv = WebView(context.applicationContext)
         val settings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        wv.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                Log.w(
+                    TAG,
+                    "Challenge solver WebView renderer gone (didCrash=${detail.didCrash()}); recreating",
+                )
+                webViewRef.compareAndSet(view, null)
+                runCatching { view.destroy() }
+                if (!reinitializing) {
+                    reinitializing = true
+                    readyLatchRef.set(CountDownLatch(1))
+                    scheduleInitWebView()
+                }
+                return true
+            }
+        }
 
         wv.evaluateJavascript(bundleJs) {
             Log.d(TAG, "YouTube challenge solver bundle evaluated")
             webViewRef.set(wv)
-            readyLatch.countDown()
+            reinitializing = false
+            latch.countDown()
         }
     }
 
@@ -221,7 +250,13 @@ class YouTubeChallengeSolver(
      * Solves challenges synchronously using the headless WebView.
      */
     fun solve(playerJs: String, sig: String?, n: String?): Pair<String?, String?> {
-        readyLatch.await(5, TimeUnit.SECONDS)
+        readyLatchRef.get().await(5, TimeUnit.SECONDS)
+        if (webViewRef.get() == null && !reinitializing) {
+            reinitializing = true
+            readyLatchRef.set(CountDownLatch(1))
+            scheduleInitWebView()
+            readyLatchRef.get().await(5, TimeUnit.SECONDS)
+        }
         val wv = webViewRef.get() ?: error("WebView solver not ready")
 
         val resultRef = AtomicReference<String?>()

@@ -403,6 +403,23 @@ class StreamCache(
     }
 
     /**
+     * Cancels active range writers and evicts cached spans for [uri].
+     *
+     * Called when playback rotates to a different YouTube client/format after a mid-stream error,
+     * preventing Media3 from splicing partial prefix bytes of stream #1 with tail bytes of stream #2.
+     */
+    fun invalidate(uri: Uri) {
+        val key = cacheKey(uri)
+        inFlight.remove(key)?.let { writers ->
+            synchronized(writers) { writers.forEach { it.cancel() } }
+        }
+        synchronized(cache) {
+            runCatching { cache.removeResource(key) }
+                .onFailure { Log.w(TAG, "Failed to invalidate cache resource $key", it) }
+        }
+    }
+
+    /**
      * Exposes a cached track to [android.media.MediaExtractor], which needs random access.
      *
      * When fully cached, reads directly from the on-disk span files via RandomAccessFile, bypassing
