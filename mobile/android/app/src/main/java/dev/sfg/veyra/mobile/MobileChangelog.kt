@@ -34,50 +34,50 @@ object MobileChangelog {
     val RELEASE_NOTES_ES =
         """
         ### Novedades
-        - **Ecualizador Paramétrico Completo (PEQ Pro)**: Alterna entre el modo Gráfico de 10 bandas y control paramétrico total por banda (`Peaking`, `Low Shelf`, `High Shelf`, frecuencia de `20 Hz` a `20 kHz`, ganancia y factor `Q`).
-        - **Perfiles AutoEQ Harman + Firma Oficial (32 modelos)**: Catálogo ampliado (QCY, Sony, Apple, Samsung, Nothing/CMF, Sennheiser, Bose, JBL, Soundcore, Audio-Technica, Beyerdynamic, Moondrop, Truthear, KZ y más) con aplicación automática al conectar audífonos o selección manual.
-        - **Convolver FIR + Importador `.wav` / `.irs`**: 5 perfiles acústicos de estudio integrados más soporte para importar impulsos propios (PCM 16/24/32-bit y Float hasta 512 taps).
-        - **ReplayGain (`-14 LUFS` sin compresión)**: Nivela el volumen entre canciones con ganancia estática EBU R128 sin aplastar el rango dinámico.
-        - **Modo Nocturno (DRC Inteligente)**: Eleva pasajes suaves y controla picos fuertes sin levantar el ruido de fondo.
-        - **Crossfeed Pro Personalizable**: Elige entre `BS2B`, `Chu Moy`, `Jan Meier` o modo `Custom` (`500–900 Hz` y nivel de mezcla).
+        - **Recuperación inteligente de reproducción y salto automático**: Reintentos con *backoff* exponencial y avance automático acotado al siguiente tema cuando una pista es irrecuperable, evitando que la cola se detenga en seco.
+        - **Protección anti-cierre en segundo plano**: Manejo seguro de `onRenderProcessGone()` en los motores internos de firma y PO Token para que Android no cierre la app al reproducir con la pantalla apagada.
+        - **Reanudación automática al volver la conexión**: Si la música se detiene por una caída momentánea de Wi-Fi o datos móviles, el servicio retoma la reproducción automáticamente en cuanto regresa la red.
+        - **Autoplay continuo en segundo plano**: Respaldo de Autoplay directo en el servicio de reproducción y reintento en la última pista para que la música siga sonando aunque el sistema cierre la interfaz.
+        - **Aislamiento de errores de precarga**: Si la siguiente canción falla al resolverse durante la precarga, el error queda aislado y nunca interrumpe la canción que estás escuchando.
+        - **Caché anti-corrupción y resolución *single-flight***: Invalidación automática de fragmentos parciales al rotar de cliente tras un error, bloqueo *single-flight* por pista y respeto de la expiración real (`?expire=`) de cada stream.
 
         ### Cambios
-        - **Motor Acústico Veyra Pro**: *Tube Warmth* 2x sobremuestreado con filtro DC, *Claridad Dinámica* de transientes, *Excitador Armónico Sub-Bass*, Balance L/R y Modo Mono limpio.
-        - **Ruta de Señal Interactiva**: Telemetría en vivo del formato decodificado, PEQ Pro, Convolver FIR, ReplayGain, Modo Nocturno y códecs Bluetooth/USB.
-        - **Entrega Exclusiva Android Móvil**: Esta actualización aplica por ahora únicamente a la versión móvil; escritorio y otras plataformas recibirán su entrega más adelante.
+        - **Crossfade y relevo de decks más confiables**: Validación de `STATE_READY` antes de completar el relevo, preservación de atributos de audio espacial y salida limpia si falla la pista entrante sin quedar pausado al final.
+        - **Rotación de clientes ante cortes de transporte**: Ante cortes TCP o EOF inesperados de la CDN, el resolvedor marca el cliente fallido y rota automáticamente a un perfil alternativo válido.
+        - **Continuidad ante comandos externos y Recents**: Mejor comportamiento al deslizar la app desde Recents durante una recuperación o recarga de Autoplay, y manejo más seguro de botones multimedia Bluetooth.
 
         ### Correcciones
-        - **Detección Real de Hardware y Códecs**: Eliminados los falsos positivos de Dolby Atmos en equipos sin soporte nativo y mejorada la detección de audio espacial y Bluetooth en Android 16.
-        - **Estabilidad de Pipeline PCM 16-bit**: Preservación de compatibilidad estricta entre `TransitionFilter`, `EqualizerAudioProcessor` y Media3 sin errores de formato.
+        - **Cortes abruptos y pausas sin pasar a la siguiente canción**: Corregidos los escenarios donde ExoPlayer quedaba detenido en `STATE_IDLE`, el crossfade pausaba en EOF o un comando Bluetooth `MEDIA_STOP` cancelaba la sesión activa.
+        - **Presupuesto de reintentos y recarga de Autoplay**: Limpieza automática de reintentos al estabilizarse la reproducción y reactivación inmediata de Media3 cuando llegan nuevas pistas de Autoplay tras finalizar la última canción.
 
         ### Mantenimiento
-        - **Respaldo Completo de Ajustes DSP**: Exportación e importación JSON actualizada con todos los nuevos parámetros de Veyra Pro.
-        - **Keep-Alive 24h de Supabase**: Señal automática cada 24 horas para mantener activa la sincronización en la nube.
+        - **Guardado atómico del índice de descargas**: Escritura segura con `Files.move(..., REPLACE_EXISTING)` para proteger la integridad de `downloads.json`.
+        - **Estabilidad general del servicio de reproducción**: Limpieza de temporizadores pendientes, validación de errores previos al relevo entre reproductores y verificación integral con pruebas unitarias.
         """
             .trimIndent()
 
     val RELEASE_NOTES_EN =
         """
         ### Added
-        - **Full Parametric Equalizer (PEQ Pro)**: Switch between 10-band Graphic EQ and full per-band parametric control (`Peaking`, `Low Shelf`, `High Shelf`, `20 Hz`–`20 kHz` frequency, gain, and `Q` factor).
-        - **AutoEQ Harman + Official Signature Profiles (32 models)**: Expanded catalog (QCY, Sony, Apple, Samsung, Nothing/CMF, Sennheiser, Bose, JBL, Soundcore, Audio-Technica, Beyerdynamic, Moondrop, Truthear, KZ, and more) with automatic detection on connect or manual selection.
-        - **FIR Convolver + `.wav` / `.irs` Importer**: 5 built-in studio impulse profiles plus custom impulse import (16/24/32-bit PCM and Float up to 512 taps).
-        - **ReplayGain (`-14 LUFS` Static Leveling)**: Matches track loudness using EBU R128 static gain without dynamic range compression.
-        - **Night Mode (Smart DRC)**: Lifts quiet passages and gently tames loud peaks without boosting the noise floor.
-        - **Customizable Crossfeed Pro**: Choose between `BS2B`, `Chu Moy`, `Jan Meier`, or `Custom` (`500–900 Hz` cutoff and feed level).
+        - **Smart Playback Recovery & Auto-Skip**: Exponential backoff retries and bounded automatic advance to the next track when a stream is unrecoverable, preventing the queue from halting silently.
+        - **Background Process Crash Protection**: Safe `onRenderProcessGone()` handling in the internal signature and PO Token WebViews so Android does not kill the app process during screen-off playback.
+        - **Automatic Resume on Network Return**: If playback stalls due to a brief Wi-Fi or cellular drop, the playback service automatically resumes once connectivity returns.
+        - **Background Autoplay Continuity**: Service-level Autoplay fallback and last-track retry ensure music keeps playing even if Android destroys the UI activity in the background.
+        - **Preload Error Isolation**: Failures while preloading the upcoming track are isolated so they never interrupt or kill the currently playing song.
+        - **Corruption-Free Cache & Single-Flight Resolution**: Automatic partial-cache eviction on client rotation, per-track single-flight locking, and real CDN `?expire=` enforcement.
 
         ### Changed
-        - **Veyra Pro Acoustic Engine**: 2x oversampled *Tube Warmth* with DC blocker, *Dynamic Clarity* transient enhancer, *Sub-Bass Harmonic Exciter*, L/R Balance, and clean Mono Fold.
-        - **Interactive Signal Path**: Live readout of decoded source format, PEQ Pro, FIR Convolver, ReplayGain, Night Mode, and Bluetooth/USB codecs.
-        - **Android Mobile Exclusive Rollout**: This release currently targets Android mobile only; desktop and other platforms will follow in a later release.
+        - **More Reliable Crossfade Handoffs**: Verifies `STATE_READY` before switching decks, preserves spatial audio attributes across handoffs, and cleanly exits if the incoming track fails instead of pausing at EOF.
+        - **Transport-Error Client Rotation**: Unexpected mid-stream CDN drops or EOF errors now blacklist the failing client and rotate cleanly to an attested fallback profile.
+        - **Resilient Recents & Bluetooth Handling**: Preserves active recovery/Autoplay sessions when swiped from Recents and handles transient Bluetooth media stop events safely.
 
         ### Fixed
-        - **Accurate Hardware & Codec Detection**: Eliminated false Dolby Atmos detection on unsupported devices and improved spatial audio and Bluetooth codec reporting on Android 16.
-        - **PCM 16-bit Pipeline Stability**: Strict format compatibility across `TransitionFilter`, `EqualizerAudioProcessor`, and Media3.
+        - **Abrupt Cutoffs & Stuck Queue Progression**: Resolved edge cases where ExoPlayer stayed stranded in `STATE_IDLE`, crossfade paused at EOF, or Bluetooth `MEDIA_STOP` unloaded active playback.
+        - **Retry Budget & Late Autoplay Resume**: Resets retry counters once playback stabilizes and immediately resumes Media3 when late Autoplay tracks arrive after `STATE_ENDED`.
 
         ### Maintenance
-        - **Full DSP Backup Coverage**: JSON settings export and import updated with all new Veyra Pro parameters.
-        - **24-Hour Supabase Keep-Alive**: Automated 24-hour heartbeat to keep cloud sync active without pausing.
+        - **Atomic Download Index Writes**: Switched to `Files.move(..., REPLACE_EXISTING)` to safeguard `downloads.json` integrity across updates.
+        - **Playback Service Hardening**: Proper pending-retry cleanup, pre-handoff error detection, and full unit-test verification.
         """
             .trimIndent()
 
